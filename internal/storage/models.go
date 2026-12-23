@@ -101,7 +101,7 @@ type Application struct {
 	Name                string `gorm:"uniqueIndex;size:128;not null"`
 	Strategy            string `gorm:"size:32;not null;default:round_robin"`
 	Enabled             bool   `gorm:"not null;default:true"`
-	HealthCheckEnabled  bool   `gorm:"not null;default:true"`
+	HealthCheckEnabled  bool   `gorm:"not null"`
 	HealthCheckType     string `gorm:"size:8;not null;default:http"`
 	HealthCheckPath     string `gorm:"size:255;not null;default:/"`
 	HealthCheckInterval int    `gorm:"not null;default:10"`
@@ -122,9 +122,9 @@ type ApplicationNode struct {
 	Address       string `gorm:"size:255;not null"`
 	Weight        int    `gorm:"not null;default:1"`
 	Priority      int    `gorm:"not null;default:0"`
-	Enabled       bool   `gorm:"not null;default:true"`
-	Healthy       bool   `gorm:"not null;default:true"`
-	TLSVerify     bool   `gorm:"not null;default:true"`
+	Enabled       bool   `gorm:"not null"`
+	Healthy       bool   `gorm:"not null"`
+	TLSVerify     bool   `gorm:"not null"`
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }
@@ -173,7 +173,7 @@ type DNSProvider struct {
 	Name                 string `gorm:"uniqueIndex;size:128;not null"`
 	ProviderType         string `gorm:"size:32;not null"`
 	CredentialsEncrypted string `gorm:"type:text;not null"`
-	Enabled              bool   `gorm:"not null;default:true"`
+	Enabled              bool   `gorm:"not null"`
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 }

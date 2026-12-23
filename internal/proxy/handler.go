@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,7 +44,7 @@ func newSiteHandler(site SiteConfig, up *applicationRuntime, e *Engine) http.Han
 	}
 	for _, n := range up.nodes {
 		if cfg, ok := nodeConfigByID(up.cfg, n.ID); ok {
-			h.transports[n.ID] = newTransport(site, n, cfg)
+			h.transports[n.ID] = newTransport(site, n, cfg, e.allowLoopbackUpstream)
 		}
 	}
 	h.proxy = &httputil.ReverseProxy{
@@ -55,11 +56,21 @@ func newSiteHandler(site SiteConfig, up *applicationRuntime, e *Engine) http.Han
 			if node == nil {
 				return
 			}
-			pr.SetURL(node.URL)
+			if site.Options.StripPrefix != "" || site.Options.AddPrefix != "" {
+				// Rewrite the incoming path before joining it with the target base
+				// path. SetURL performs the join and preserves RawPath.
+				originalURL := pr.In.URL
+				patched := *originalURL
+				rewriteURLPath(&patched, site.Options.StripPrefix, site.Options.AddPrefix)
+				pr.In.URL = &patched
+				pr.SetURL(node.URL)
+				pr.In.URL = originalURL
+			} else {
+				pr.SetURL(node.URL)
+			}
 			if !site.Options.UseUpstreamHost {
 				pr.Out.Host = pr.In.Host
 			}
-			rewritePath(pr, site.Options.StripPrefix, site.Options.AddPrefix)
 			// Never let a client forge proxy headers.
 			pr.Out.Header.Del("X-Forwarded-For")
 			pr.Out.Header.Del("X-Real-IP")
@@ -86,19 +97,29 @@ func newSiteHandler(site SiteConfig, up *applicationRuntime, e *Engine) http.Han
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			node, _ := r.Context().Value(nodeCtxKey{}).(*balancer.Node)
-			if r.Context().Err() != nil {
-				writeStatus(w, 499)
-				return
-			}
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
-				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				writeProxyError(w, r, errRequestTooLarge)
+				return
+			}
+			// A site timeout cancels the request context, so check the timeout
+			// classes before treating any context error as a client abort.
+			var netErr net.Error
+			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+				if node != nil {
+					up.noteFailure(node, err.Error())
+				}
+				writeProxyError(w, r, errGatewayTimeout)
+				return
+			}
+			if r.Context().Err() != nil {
+				writeStatus(w, 499)
 				return
 			}
 			if node != nil {
 				up.noteFailure(node, err.Error())
 			}
-			http.Error(w, "bad gateway: application unavailable", http.StatusBadGateway)
+			writeProxyError(w, r, errBadGateway)
 		},
 	}
 	return h
@@ -119,8 +140,7 @@ func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer h.active.Add(-1)
 
 	if !h.limiter.connectionAllowed(h.active.Load()) {
-		w.Header().Set("Retry-After", "1")
-		http.Error(rec, "site connection limit exceeded", http.StatusServiceUnavailable)
+		writeProxyError(rec, r, errSiteBusy)
 		h.record(r, start, rec, nil, http.StatusServiceUnavailable, reqBytes.Load())
 		return
 	}
@@ -130,23 +150,22 @@ func (h *siteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			key = "unknown"
 		}
 		if !h.limiter.rateAllowed(key, time.Now()) {
-			w.Header().Set("Retry-After", "1")
-			http.Error(rec, "site request rate limit exceeded", http.StatusTooManyRequests)
+			writeProxyError(rec, r, errRateLimited)
 			h.record(r, start, rec, nil, http.StatusTooManyRequests, reqBytes.Load())
 			return
 		}
 	}
 
 	if h.ipDenied(clientIP(r)) {
-		http.Error(rec, "forbidden by site IP access control", http.StatusForbidden)
+		writeProxyError(rec, r, errForbidden)
 		h.record(r, start, rec, nil, http.StatusForbidden, reqBytes.Load())
 		return
 	}
 
 	node, err := h.up.bal.Next(r)
 	if err != nil {
-		http.Error(rec, "no healthy application", http.StatusBadGateway)
-		h.record(r, start, rec, nil, http.StatusBadGateway, reqBytes.Load())
+		writeProxyError(rec, r, errNoHealthy)
+		h.record(r, start, rec, nil, http.StatusServiceUnavailable, reqBytes.Load())
 		return
 	}
 	node.Acquire()
@@ -231,7 +250,7 @@ func (h *siteHandler) record(r *http.Request, start time.Time, rec *responseReco
 		Protocol:      r.Proto,
 		Status:        status,
 		Duration:      time.Since(start),
-		Upgraded:      isUpgrade(r),
+		Upgraded:      rec.hijacked,
 		Application:   application,
 		RequestBytes:  reqBytes,
 		ResponseBytes: rec.bytes.Load() + responseHeaderBytes(rec.Header()),
@@ -278,11 +297,8 @@ func (t nodeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return tr.RoundTrip(req)
 }
 
-func newTransport(site SiteConfig, node *balancer.Node, cfg NodeConfig) *http.Transport {
-	timeout := site.ProxyTimeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
+func newTransport(site SiteConfig, node *balancer.Node, cfg NodeConfig, allowLoopback bool) *http.Transport {
+	timeout := site.ProxyTimeout // zero means no response-header timeout
 	verify := site.Options.UpstreamTLSVerify && cfg.TLSVerify
 	serverName := site.Options.UpstreamSNI
 	if serverName == "" {
@@ -290,7 +306,7 @@ func newTransport(site SiteConfig, node *balancer.Node, cfg NodeConfig) *http.Tr
 	}
 	return &http.Transport{
 		Proxy:                 nil,
-		DialContext:           safeDialContext,
+		DialContext:           safeDialContextFor(allowLoopback),
 		MaxIdleConns:          256,
 		MaxIdleConnsPerHost:   64,
 		IdleConnTimeout:       90 * time.Second,
@@ -307,22 +323,47 @@ func newTransport(site SiteConfig, node *balancer.Node, cfg NodeConfig) *http.Tr
 	}
 }
 
-func rewritePath(pr *httputil.ProxyRequest, strip, add string) {
-	p := pr.Out.URL.Path
-	if strip != "" && strings.HasPrefix(p, strip) {
-		p = strings.TrimPrefix(p, strip)
-		if p == "" || p[0] != '/' {
-			p = "/" + p
+func rewriteURLPath(u *url.URL, strip, add string) {
+	if strip == "" && add == "" {
+		// Keep the original escaped path (including %2F, %2e, ...) untouched.
+		return
+	}
+	p := u.Path
+	raw := u.EscapedPath()
+	encode := func(v string) string { return (&url.URL{Path: v}).EscapedPath() }
+	if strip != "" {
+		base := strings.TrimRight(strip, "/")
+		if base != "" && (p == base || strings.HasPrefix(p, base+"/")) {
+			p = strings.TrimPrefix(p, base)
+			stripEsc := encode(strip)
+			if strings.HasPrefix(raw, stripEsc) {
+				raw = strings.TrimPrefix(raw, stripEsc)
+			} else {
+				raw = ""
+			}
+			if p == "" || p[0] != '/' {
+				p = "/" + p
+			}
+			if raw != "" && raw[0] != '/' {
+				raw = "/" + raw
+			}
 		}
 	}
 	if add != "" {
 		p = strings.TrimRight(add, "/") + p
+		if raw != "" {
+			raw = strings.TrimRight(encode(add), "/") + raw
+		}
 	}
 	if p == "" {
 		p = "/"
 	}
-	pr.Out.URL.Path = p
-	pr.Out.URL.RawPath = ""
+	u.Path = p
+	if raw != "" && raw != encode(p) && (&url.URL{Path: p, RawPath: raw}).EscapedPath() == raw {
+		u.RawPath = raw
+	} else {
+		u.RawPath = ""
+	}
 }
 
 func applyHeaders(h http.Header, rules []Header) {
@@ -348,7 +389,12 @@ func isUpgrade(r *http.Request) bool {
 	if upgrade != "websocket" && upgrade != "h2c" {
 		return false
 	}
-	return strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
+	for _, token := range strings.Split(r.Header.Get("Connection"), ",") {
+		if strings.EqualFold(strings.TrimSpace(token), "upgrade") {
+			return true
+		}
+	}
+	return false
 }
 
 func requestLocalPort(r *http.Request) string {
@@ -378,6 +424,7 @@ type responseRecorder struct {
 	status      int
 	bytes       atomic.Int64
 	wroteHeader bool
+	hijacked    bool
 	reqBytes    int64
 }
 
@@ -404,7 +451,15 @@ func (r *responseRecorder) Flush() {
 }
 
 func (r *responseRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	return http.NewResponseController(r.ResponseWriter).Hijack()
+	conn, buf, err := http.NewResponseController(r.ResponseWriter).Hijack()
+	if err == nil {
+		r.hijacked = true
+		if !r.wroteHeader {
+			r.wroteHeader = true
+			r.status = http.StatusSwitchingProtocols
+		}
+	}
+	return conn, buf, err
 }
 
 func (r *responseRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

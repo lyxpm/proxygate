@@ -42,7 +42,7 @@ test.describe('management UI smoke', () => {
     await expect(page.getByText('登录保护')).toBeVisible()
     await expect(page.getByText('空闲超时（分钟）')).toBeVisible()
 
-    await page.locator('.header-right .el-dropdown').click()
+    await page.locator('.user-menu').click()
     await page.getByText('修改密码', { exact: true }).click()
     await expect(page.getByRole('dialog')).toContainText('当前密码')
     await page.getByRole('button', { name: '取消', exact: true }).click()

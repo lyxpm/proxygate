@@ -18,12 +18,12 @@
 
         <div v-if="empty" class="chart-empty">
           <div class="chart-empty-icon">∅</div>
-          <div>{{ emptyText }}</div>
+          <div>{{ $t(emptyText) }}</div>
         </div>
 
         <div v-if="error" class="chart-error" role="alert">
           <span>{{ error }}</span>
-          <button type="button" class="chart-error-retry" @click="$emit('retry')">重试</button>
+          <button type="button" class="chart-error-retry" @click="$emit('retry')">{{ $t('重试') }}</button>
         </div>
       </div>
     </div>

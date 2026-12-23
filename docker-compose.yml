@@ -11,5 +11,11 @@ services:
       - "18443:18443"
     volumes:
       - ./data:/data
+    env_file:
+      - path: .env
+        required: false
     environment:
       TZ: Asia/Shanghai
+      # Always use the container paths, overriding host-oriented example values.
+      PG_DATA_DIR: /data
+      PG_ADMIN_LISTEN: 0.0.0.0:18080

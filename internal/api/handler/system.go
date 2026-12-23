@@ -516,24 +516,56 @@ func (s *Server) ConfigVersions(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, map[string]any{"items": rows})
 }
 
+type RollbackWarning struct {
+	SiteID          uint   `json:"site_id"`
+	SiteCode        string `json:"site_code"`
+	SiteName        string `json:"site_name"`
+	CertificateID   *uint  `json:"certificate_id,omitempty"`
+	CertificateCode string `json:"certificate_code,omitempty"`
+	CertificateName string `json:"certificate_name,omitempty"`
+	Reason          string `json:"reason"`
+	Message         string `json:"message"`
+	AutoDisable     bool   `json:"auto_disable"`
+}
+
 // RollbackConfig restores a previous configuration snapshot.
 func (s *Server) RollbackConfig(w http.ResponseWriter, r *http.Request) {
 	if s.Rollback == nil {
-		s.fail(w, r, apperr.New(apperr.Unavailable, "rollback is not available"))
+		s.fail(w, r, apperr.New(apperr.Unavailable, "回滚功能不可用"))
 		return
 	}
 	version, err := strconv.Atoi(chi.URLParam(r, "version"))
 	if err != nil || version <= 0 {
-		s.fail(w, r, apperr.Invalidf("invalid version"))
+		s.fail(w, r, apperr.Invalidf("配置版本号无效"))
 		return
 	}
-	if err := s.Rollback(r.Context(), version); err != nil {
+	warnings, err := s.Rollback(r.Context(), version)
+	if err != nil {
 		s.audit(r, "rollback_config", "config", version, "failure", nil)
-		s.fail(w, r, apperr.Internalf(err, "configuration rollback failed"))
+		s.fail(w, r, apperr.Internalf(err, "配置回滚失败"))
 		return
 	}
 	s.audit(r, "rollback_config", "config", version, "success", nil)
-	response.OK(w, map[string]any{"version": version})
+	response.OK(w, map[string]any{"version": version, "warnings": warnings})
+}
+
+// RollbackConfigPreview checks certificate references without changing config.
+func (s *Server) RollbackConfigPreview(w http.ResponseWriter, r *http.Request) {
+	if s.RollbackPreview == nil {
+		s.fail(w, r, apperr.New(apperr.Unavailable, "回滚检查不可用"))
+		return
+	}
+	version, err := strconv.Atoi(chi.URLParam(r, "version"))
+	if err != nil || version <= 0 {
+		s.fail(w, r, apperr.Invalidf("配置版本号无效"))
+		return
+	}
+	warnings, err := s.RollbackPreview(r.Context(), version)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	response.OK(w, map[string]any{"version": version, "warnings": warnings})
 }
 
 // DeleteConfigVersion removes an old snapshot after password confirmation.

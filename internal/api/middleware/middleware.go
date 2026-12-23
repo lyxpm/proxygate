@@ -291,7 +291,7 @@ func CSRF(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if TokenFrom(r.Context()) != nil || strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		if TokenFrom(r.Context()) != nil {
 			next.ServeHTTP(w, r)
 			return
 		}

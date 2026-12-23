@@ -100,7 +100,7 @@ func (s *Service) SetupTOTP(ctx context.Context, userID uint) (string, string, e
 	}
 	user.TOTPSecret = enc
 	user.TOTPEnabled = false
-	if err := s.store.UpdateUser(ctx, user); err != nil {
+	if err := s.store.UpdateUserTOTP(ctx, userID, enc, false, user.LastTOTPStep); err != nil {
 		return "", "", err
 	}
 	return secret, totpURL("Proxy Manager", user.Username, secret), nil
@@ -127,7 +127,7 @@ func (s *Service) EnableTOTP(ctx context.Context, userID uint, code string) erro
 	}
 	user.TOTPEnabled = true
 	user.LastTOTPStep = 0
-	if err := s.store.UpdateUser(ctx, user); err != nil {
+	if err := s.store.UpdateUserTOTP(ctx, userID, user.TOTPSecret, true, 0); err != nil {
 		return err
 	}
 	return nil
@@ -145,7 +145,7 @@ func (s *Service) DisableTOTP(ctx context.Context, userID uint, password string)
 	user.TOTPEnabled = false
 	user.TOTPSecret = ""
 	user.LastTOTPStep = 0
-	if err := s.store.UpdateUser(ctx, user); err != nil {
+	if err := s.store.UpdateUserTOTP(ctx, userID, "", false, 0); err != nil {
 		return err
 	}
 	return nil
@@ -197,42 +197,36 @@ func (s *Service) Login(ctx context.Context, username, password, clientIP, userA
 	}
 	username = strings.TrimSpace(username)
 	key := username + "|" + clientIP
-	if s.blocked(key) {
-		return nil, "", apperr.New(apperr.Forbidden, "too many failed attempts; try again later")
+	if !s.beginAttempt(key) {
+		return nil, "", apperr.NewCode(apperr.Forbidden, "auth_blocked", "尝试次数过多，请稍后再试")
 	}
 	user, err := s.store.GetUserByUsername(ctx, username)
 	if err != nil || user == nil || !user.Enabled {
-		s.fail(key)
-		return nil, "", apperr.New(apperr.Unauthorized, "invalid username or password")
+		return nil, "", apperr.NewCode(apperr.Unauthorized, "auth_invalid_credentials", "用户名或密码错误")
 	}
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
-		s.fail(key)
-		return nil, "", apperr.New(apperr.Unauthorized, "invalid username or password")
+		return nil, "", apperr.NewCode(apperr.Unauthorized, "auth_invalid_credentials", "用户名或密码错误")
 	}
 	if user.TOTPEnabled {
 		if s.box == nil || user.TOTPSecret == "" {
-			s.fail(key)
-			return nil, "", apperr.New(apperr.Unauthorized, "两步验证配置异常")
+			return nil, "", apperr.NewCode(apperr.Unauthorized, "auth_totp_unavailable", "两步验证配置异常")
 		}
 		if strings.TrimSpace(code) == "" {
-			return nil, "", apperr.New(apperr.Unauthorized, "请输入动态验证码")
+			s.releaseAttempt(key)
+			return nil, "", apperr.NewCode(apperr.Unauthorized, "auth_totp_required", "请输入动态验证码")
 		}
 		raw, err := s.box.Open(user.TOTPSecret, fmt.Sprintf("user-totp:%d", user.ID))
 		if err != nil {
-			s.fail(key)
-			return nil, "", apperr.New(apperr.Unauthorized, "两步验证配置异常")
+			return nil, "", apperr.NewCode(apperr.Unauthorized, "auth_totp_unavailable", "两步验证配置异常")
 		}
 		step, ok := validateTOTPStep(string(raw), code, time.Now())
 		if !ok {
-			s.fail(key)
-			return nil, "", apperr.New(apperr.Unauthorized, "动态验证码不正确")
+			return nil, "", apperr.NewCode(apperr.Unauthorized, "auth_totp_invalid", "动态验证码不正确")
 		}
 		claimed, err := s.store.ClaimTOTPStep(ctx, user.ID, step)
 		if err != nil || !claimed {
-			s.fail(key)
-			return nil, "", apperr.New(apperr.Unauthorized, "动态验证码已使用，请等待下一次刷新")
+			return nil, "", apperr.NewCode(apperr.Unauthorized, "auth_totp_replay", "动态验证码已使用，请等待下一次刷新")
 		}
-		user.LastTOTPStep = step
 	}
 	s.reset(key)
 	token, err := secure.RandomToken(32)
@@ -241,7 +235,7 @@ func (s *Service) Login(ctx context.Context, username, password, clientIP, userA
 	}
 	now := time.Now()
 	user.LastLoginAt = &now
-	if err := s.store.UpdateUser(ctx, user); err != nil {
+	if err := s.store.TouchUserLogin(ctx, user.ID, now); err != nil {
 		s.log.Warn("update last login", "error", err)
 	}
 	sess := &storage.Session{
@@ -325,13 +319,15 @@ func (s *Service) ChangePassword(ctx context.Context, userID uint, oldPassword, 
 		return err
 	}
 	user.PasswordHash = string(hash)
-	if err := s.store.UpdateUser(ctx, user); err != nil {
+	if err := s.store.UpdateUserPassword(ctx, userID, user.PasswordHash); err != nil {
 		return err
 	}
 	if err := s.store.DeleteUserSessions(ctx, userID); err != nil {
 		return err
 	}
-	_ = s.store.DeleteUserAPITokens(ctx, userID)
+	if err := s.store.DeleteUserAPITokens(ctx, userID); err != nil {
+		return err
+	}
 	if s.passwordChanged != nil {
 		s.passwordChanged()
 	}
@@ -425,6 +421,55 @@ func (s *Service) blocked(key string) bool {
 	return a.count >= maxFailures
 }
 
+// beginAttempt atomically reserves one login attempt. Counting before bcrypt
+// closes the check-then-verify concurrency window that allowed unlimited
+// parallel password guesses.
+func (s *Service) beginAttempt(key string) bool {
+	s.settingsMu.RLock()
+	enabled, maxFailures, lockWindow := s.lockoutEnabled, s.maxFailures, s.lockWindow
+	s.settingsMu.RUnlock()
+	if !enabled {
+		return true
+	}
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.attempts[key]
+	if a == nil {
+		// Bound unauthenticated memory usage from random usernames; expired
+		// entries are reclaimed before rejecting a new key.
+		if len(s.attempts) >= 16384 {
+			for k, v := range s.attempts {
+				if v == nil || now.After(v.until) {
+					delete(s.attempts, k)
+				}
+			}
+			if len(s.attempts) >= 16384 {
+				return false
+			}
+		}
+		a = &attempt{until: now.Add(lockWindow)}
+		s.attempts[key] = a
+	} else if now.After(a.until) {
+		a.count = 0
+		a.until = now.Add(lockWindow)
+	}
+	if a.count >= maxFailures {
+		return false
+	}
+	a.count++
+	a.until = now.Add(lockWindow)
+	return true
+}
+
+func (s *Service) releaseAttempt(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a := s.attempts[key]; a != nil && a.count > 0 {
+		a.count--
+	}
+}
+
 func (s *Service) fail(key string) {
 	s.settingsMu.RLock()
 	enabled := s.lockoutEnabled
@@ -472,6 +517,28 @@ func (s *Service) ReauthBlocked(userID uint, ip string) bool {
 		return false
 	}
 	return a.count >= maxFailures
+}
+
+// BeginReauth atomically reserves one password-confirmation attempt.
+func (s *Service) BeginReauth(userID uint, ip string) bool {
+	s.settingsMu.RLock()
+	maxFailures, lockWindow := s.maxFailures, s.lockWindow
+	s.settingsMu.RUnlock()
+	key := reauthKey(userID, ip)
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.reauth[key]
+	if a == nil || now.After(a.until) {
+		a = &attempt{until: now.Add(lockWindow)}
+		s.reauth[key] = a
+	}
+	if a.count >= maxFailures {
+		return false
+	}
+	a.count++
+	a.until = now.Add(lockWindow)
+	return true
 }
 
 // ReauthFailed records a failed password confirmation for a sensitive action.
@@ -586,11 +653,12 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, raw string) (*storag
 	if row.ExpiresAt != nil && !row.ExpiresAt.After(now) {
 		return nil, apperr.New(apperr.Unauthorized, "API token expired")
 	}
-	if row.UserID != nil {
-		owner, err := s.store.GetUser(ctx, *row.UserID)
-		if err != nil || owner == nil || !owner.Enabled {
-			return nil, apperr.New(apperr.Unauthorized, "API token owner is disabled")
-		}
+	if row.UserID == nil {
+		return nil, apperr.New(apperr.Unauthorized, "API token has no owner")
+	}
+	owner, err := s.store.GetUser(ctx, *row.UserID)
+	if err != nil || owner == nil || !owner.Enabled || RoleOf(owner) != "admin" {
+		return nil, apperr.New(apperr.Unauthorized, "API token owner is not an active administrator")
 	}
 	if row.LastUsedAt == nil || now.Sub(*row.LastUsedAt) > time.Minute {
 		if err := s.store.TouchAPIToken(ctx, row.ID, now); err == nil {

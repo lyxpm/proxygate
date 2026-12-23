@@ -1,3 +1,5 @@
+import { locale, t } from '@/i18n'
+
 const levelMap: Record<string, string> = {
   debug: '调试',
   info: '信息',
@@ -74,7 +76,7 @@ const resourceMap: Record<string, string> = {
 }
 
 export function levelLabel(level: string): string {
-  return levelMap[level?.toLowerCase()] || level || '-'
+  return t(levelMap[level?.toLowerCase()] || level || '-')
 }
 
 export function levelTagType(level: string): 'danger' | 'warning' | 'info' | 'success' {
@@ -85,21 +87,42 @@ export function levelTagType(level: string): 'danger' | 'warning' | 'info' | 'su
 }
 
 export function categoryLabel(category: string): string {
-  return categoryMap[category?.toLowerCase()] || category || '-'
+  return t(categoryMap[category?.toLowerCase()] || category || '-')
 }
 
 export function auditActionLabel(action: string): string {
-  return auditActionMap[action] || action || '-'
+  return t(auditActionMap[action] || action || '-')
 }
 
 export function resourceLabel(resource: string): string {
-  return resourceMap[resource] || resource || '-'
+  return t(resourceMap[resource] || resource || '-')
 }
 
 export function resultLabel(result: string): string {
-  return ({ success: '成功', failure: '失败' } as Record<string, string>)[result] || result || '-'
+  return t(({ success: '成功', failure: '失败' } as Record<string, string>)[result] || result || '-')
+}
+
+function englishSystemMessage(message: string): string | undefined {
+  let match = message.match(/^配置未变化，沿用版本 (\d+)（(\d+) 个站点）$/)
+  if (match) return `Configuration unchanged; keeping version ${match[1]} (${match[2]} ${match[2] === '1' ? 'site' : 'sites'})`
+  match = message.match(/^配置已应用（版本 (\d+)，(\d+) 个站点）$/)
+  if (match) return `Configuration applied (version ${match[1]}, ${match[2]} ${match[2] === '1' ? 'site' : 'sites'})`
+  match = message.match(/^已回滚到配置版本 (\d+)$/)
+  if (match) return `Rolled back to configuration version ${match[1]}`
+  match = message.match(/^配置版本计算失败：(.*)$/)
+  if (match) return `Failed to calculate the configuration version: ${match[1]}`
+  match = message.match(/^配置应用失败：(.*)$/)
+  if (match) return `Failed to apply configuration: ${match[1]}`
+  match = message.match(/^节点 (.+) (已恢复|不可用)：(.*)$/)
+  if (match) {
+    const reason = ({ 'health check passed': 'Health check passed', 'passive cooldown elapsed': 'Passive cooldown elapsed' } as Record<string, string>)[match[3]] || match[3]
+    return `Node ${match[1]} ${match[2] === '已恢复' ? 'recovered' : 'unavailable'}: ${reason}`
+  }
+  return undefined
 }
 
 export function messageLabel(message: string): string {
-  return (message || '').replaceAll('上游节点', '节点').replaceAll('上游服务组', '应用服务').replaceAll('上游服务', '应用服务')
+  const normalized = (message || '').replaceAll('上游节点', '节点').replaceAll('上游服务组', '应用服务').replaceAll('上游服务', '应用服务')
+  if (locale.value === 'en-US') return englishSystemMessage(normalized) ?? normalized
+  return normalized
 }

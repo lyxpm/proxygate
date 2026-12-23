@@ -191,30 +191,61 @@ func (s *Store) QueryTraffic(ctx context.Context, siteID uint, from, to time.Tim
 	return out, err
 }
 
-// TrafficTotals sums all sites over a range.
+// TrafficTotals sums all sites over a range. Numeric aggregates are computed in
+// SQLite; only the small latency histogram rows are loaded for percentiles.
 func (s *Store) TrafficTotals(ctx context.Context, from, to time.Time) (TrafficStat, error) {
-	rows, err := s.QueryTraffic(ctx, 0, from, to)
+	var out TrafficStat
+	var row struct {
+		RequestCount    int64 `gorm:"column:request_count"`
+		InboundBytes    int64 `gorm:"column:inbound_bytes"`
+		OutboundBytes   int64 `gorm:"column:outbound_bytes"`
+		Status2xx       int64 `gorm:"column:status_2xx"`
+		Status3xx       int64 `gorm:"column:status_3xx"`
+		Status4xx       int64 `gorm:"column:status_4xx"`
+		Status5xx       int64 `gorm:"column:status_5xx"`
+		ResponseTimeSum int64 `gorm:"column:response_time_sum"`
+		ResponseTimeMax int64 `gorm:"column:response_time_max"`
+		LatencyRequests int64 `gorm:"column:latency_requests"`
+	}
+	err := s.DB.WithContext(ctx).Model(&TrafficStat{}).
+		Select(`COALESCE(SUM(request_count),0) AS request_count,
+			COALESCE(SUM(inbound_bytes),0) AS inbound_bytes,
+			COALESCE(SUM(outbound_bytes),0) AS outbound_bytes,
+			COALESCE(SUM(status_2xx),0) AS status_2xx,
+			COALESCE(SUM(status_3xx),0) AS status_3xx,
+			COALESCE(SUM(status_4xx),0) AS status_4xx,
+			COALESCE(SUM(status_5xx),0) AS status_5xx,
+			COALESCE(SUM(CASE WHEN latency_requests > 0 THEN response_time_sum ELSE 0 END),0) AS response_time_sum,
+			COALESCE(MAX(response_time_max),0) AS response_time_max,
+			COALESCE(SUM(CASE WHEN latency_requests > 0 THEN latency_requests ELSE 0 END),0) AS latency_requests`).
+		Where("interval_type = ? AND bucket_time >= ? AND bucket_time < ?", "minute", from.UTC(), to.UTC()).
+		Scan(&row).Error
 	if err != nil {
 		return TrafficStat{}, err
 	}
-	var out TrafficStat
+	out.RequestCount = row.RequestCount
+	out.InboundBytes = row.InboundBytes
+	out.OutboundBytes = row.OutboundBytes
+	out.Status2xx = row.Status2xx
+	out.Status3xx = row.Status3xx
+	out.Status4xx = row.Status4xx
+	out.Status5xx = row.Status5xx
+	out.ResponseTimeSum = row.ResponseTimeSum
+	out.ResponseTimeMax = row.ResponseTimeMax
+	out.LatencyRequests = row.LatencyRequests
+	var histRows []struct {
+		LatencyHist     string
+		LatencyRequests int64
+	}
+	if err := s.DB.WithContext(ctx).Model(&TrafficStat{}).
+		Select("latency_hist, latency_requests").
+		Where("interval_type = ? AND bucket_time >= ? AND bucket_time < ? AND latency_requests > 0", "minute", from.UTC(), to.UTC()).
+		Find(&histRows).Error; err != nil {
+		return TrafficStat{}, err
+	}
 	var hist LatencyHistogram
-	for _, r := range rows {
-		out.RequestCount += r.RequestCount
-		out.InboundBytes += r.InboundBytes
-		out.OutboundBytes += r.OutboundBytes
-		out.Status2xx += r.Status2xx
-		out.Status3xx += r.Status3xx
-		out.Status4xx += r.Status4xx
-		out.Status5xx += r.Status5xx
-		if r.LatencyRequests > 0 {
-			out.LatencyRequests += r.LatencyRequests
-			out.ResponseTimeSum += r.ResponseTimeSum
-			if r.ResponseTimeMax > out.ResponseTimeMax {
-				out.ResponseTimeMax = r.ResponseTimeMax
-			}
-			hist.AddHistogram(DecodeLatencyHistogram(r.LatencyHist))
-		}
+	for _, h := range histRows {
+		hist.AddHistogram(DecodeLatencyHistogram(h.LatencyHist))
 	}
 	out.LatencyHist = hist.Encode()
 	return out, nil
@@ -235,37 +266,60 @@ type SiteTraffic struct {
 	Latency         LatencyHistogram
 }
 
-// TrafficBySite groups traffic per site over a range.
+// TrafficBySite groups traffic per site over a range. Numeric values are
+// aggregated in SQLite; histograms are decoded per-site from small rows.
 func (s *Store) TrafficBySite(ctx context.Context, from, to time.Time) ([]SiteTraffic, error) {
-	rows, err := s.QueryTraffic(ctx, 0, from, to)
-	if err != nil {
+	type siteRow struct {
+		SiteID          uint  `gorm:"column:site_id"`
+		RequestCount    int64 `gorm:"column:request_count"`
+		InboundBytes    int64 `gorm:"column:inbound_bytes"`
+		OutboundBytes   int64 `gorm:"column:outbound_bytes"`
+		Status2xx       int64 `gorm:"column:status_2xx"`
+		Status3xx       int64 `gorm:"column:status_3xx"`
+		Status4xx       int64 `gorm:"column:status_4xx"`
+		Status5xx       int64 `gorm:"column:status_5xx"`
+		ResponseSum     int64 `gorm:"column:response_sum"`
+		LatencyRequests int64 `gorm:"column:latency_requests"`
+	}
+	var rows []siteRow
+	if err := s.DB.WithContext(ctx).Model(&TrafficStat{}).
+		Select(`site_id,
+			COALESCE(SUM(request_count),0) AS request_count,
+			COALESCE(SUM(inbound_bytes),0) AS inbound_bytes,
+			COALESCE(SUM(outbound_bytes),0) AS outbound_bytes,
+			COALESCE(SUM(status_2xx),0) AS status_2xx,
+			COALESCE(SUM(status_3xx),0) AS status_3xx,
+			COALESCE(SUM(status_4xx),0) AS status_4xx,
+			COALESCE(SUM(status_5xx),0) AS status_5xx,
+			COALESCE(SUM(CASE WHEN latency_requests > 0 THEN response_time_sum ELSE 0 END),0) AS response_sum,
+			COALESCE(SUM(CASE WHEN latency_requests > 0 THEN latency_requests ELSE 0 END),0) AS latency_requests`).
+		Where("interval_type = ? AND bucket_time >= ? AND bucket_time < ?", "minute", from.UTC(), to.UTC()).
+		Group("site_id").Order("site_id").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	index := make(map[uint]*SiteTraffic)
-	var order []uint
-	for _, r := range rows {
-		t := index[r.SiteID]
-		if t == nil {
-			t = &SiteTraffic{SiteID: r.SiteID}
-			index[r.SiteID] = t
-			order = append(order, r.SiteID)
-		}
-		t.RequestCount += r.RequestCount
-		t.InboundBytes += r.InboundBytes
-		t.OutboundBytes += r.OutboundBytes
-		t.Status2xx += r.Status2xx
-		t.Status3xx += r.Status3xx
-		t.Status4xx += r.Status4xx
-		t.Status5xx += r.Status5xx
-		if r.LatencyRequests > 0 {
-			t.LatencyRequests += r.LatencyRequests
-			t.ResponseSum += r.ResponseTimeSum
+	index := make(map[uint]*SiteTraffic, len(rows))
+	out := make([]SiteTraffic, len(rows))
+	for i, r := range rows {
+		out[i] = SiteTraffic{SiteID: r.SiteID, RequestCount: r.RequestCount, InboundBytes: r.InboundBytes,
+			OutboundBytes: r.OutboundBytes, Status2xx: r.Status2xx, Status3xx: r.Status3xx, Status4xx: r.Status4xx,
+			Status5xx: r.Status5xx, ResponseSum: r.ResponseSum, LatencyRequests: r.LatencyRequests}
+		index[r.SiteID] = &out[i]
+	}
+	var histRows []struct {
+		SiteID          uint
+		LatencyHist     string
+		LatencyRequests int64
+	}
+	if err := s.DB.WithContext(ctx).Model(&TrafficStat{}).
+		Select("site_id, latency_hist, latency_requests").
+		Where("interval_type = ? AND bucket_time >= ? AND bucket_time < ? AND latency_requests > 0", "minute", from.UTC(), to.UTC()).
+		Find(&histRows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range histRows {
+		if t := index[r.SiteID]; t != nil {
 			t.Latency.AddHistogram(DecodeLatencyHistogram(r.LatencyHist))
 		}
-	}
-	out := make([]SiteTraffic, 0, len(order))
-	for _, id := range order {
-		out = append(out, *index[id])
 	}
 	return out, nil
 }

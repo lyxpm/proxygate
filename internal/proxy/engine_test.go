@@ -78,7 +78,7 @@ func TestEngineRoutesByHostAndRewritesHeaders(t *testing.T) {
 	defer b2.Close()
 
 	obs := newTestObserver()
-	e := New(Options{Observer: obs})
+	e := New(Options{Observer: obs, AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestEngineHealthCheckMarksNodeDown(t *testing.T) {
 	}))
 	defer application.Close()
 
-	e := New(Options{})
+	e := New(Options{AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -208,8 +208,8 @@ func TestEngineHealthCheckMarksNodeDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status=%d, want 502 when all nodes down", resp.StatusCode)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d, want 503 when all nodes down", resp.StatusCode)
 	}
 	fail.Store(false)
 	deadline = time.Now().Add(3 * time.Second)
@@ -268,7 +268,7 @@ func TestEngineTLSAndSNI(t *testing.T) {
 	}))
 	defer backend.Close()
 	pair := testCertificate(t, "secure.test")
-	e := New(Options{})
+	e := New(Options{AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestEngineHTTP2(t *testing.T) {
 	}))
 	defer backend.Close()
 	pair := testCertificate(t, "h2.test")
-	e := New(Options{})
+	e := New(Options{AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestEngineHTTP3(t *testing.T) {
 	}))
 	defer backend.Close()
 	pair := testCertificate(t, "h3.test")
-	e := New(Options{})
+	e := New(Options{AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func TestEngineSiteIPAccessControl(t *testing.T) {
 		_, _ = w.Write([]byte("ip-ok"))
 	}))
 	defer backend.Close()
-	e := New(Options{})
+	e := New(Options{AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestEngineProxiesWebSocket(t *testing.T) {
 	}))
 	defer echo.Close()
 
-	e := New(Options{})
+	e := New(Options{AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}

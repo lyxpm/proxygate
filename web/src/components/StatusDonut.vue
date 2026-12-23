@@ -9,6 +9,7 @@ import Chart from '@/components/Chart.vue'
 import type { Totals } from '@/api/types'
 import { formatNumber } from '@/api/client'
 import { CHART_COLORS, statusTotal } from '@/utils/chartTheme'
+import { t } from '@/i18n'
 
 const props = defineProps<{ totals?: Totals | null }>()
 
@@ -36,22 +37,22 @@ const option = computed<EChartsOption>(() => {
     tooltip: {
       trigger: 'item',
       confine: true,
-      backgroundColor: '#fff',
-      borderColor: '#E8EDF5',
-      textStyle: { color: '#334155', fontSize: 12 },
-      extraCssText: 'box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); border-radius: 8px;',
+      backgroundColor: CHART_COLORS.tooltipBg,
+      borderColor: CHART_COLORS.tooltipBorder,
+      textStyle: { color: CHART_COLORS.tooltipText, fontSize: 12 },
+      extraCssText: `box-shadow: ${CHART_COLORS.tooltipShadow}; border-radius: 8px;`,
       formatter: (params: unknown) => {
         const p = params as { name?: string; value?: number }
-        return `${p.name ?? ''}：${formatNumber(Number(p.value ?? 0))}（${percent(Number(p.value ?? 0))}）`
+        return t('{name}：{count}（{percent}）', { name: p.name ?? '', count: formatNumber(Number(p.value ?? 0)), percent: percent(Number(p.value ?? 0)) })
       },
     },
     title: {
       text: formatNumber(total.value),
-      subtext: '总请求',
+      subtext: t('总请求'),
       left: 'center',
       top: '36%',
-      textStyle: { color: '#0F172A', fontSize: 24, fontWeight: 700 },
-      subtextStyle: { color: '#94A3B8', fontSize: 12 },
+      textStyle: { color: CHART_COLORS.titleText, fontSize: 24, fontWeight: 700 },
+      subtextStyle: { color: CHART_COLORS.subtext, fontSize: 12 },
     },
     legend: {
       bottom: 0,
@@ -71,7 +72,7 @@ const option = computed<EChartsOption>(() => {
         avoidLabelOverlap: true,
         label: { show: false },
         labelLine: { show: false },
-        itemStyle: { borderColor: '#fff', borderWidth: 3 },
+        itemStyle: { borderColor: CHART_COLORS.pieBorder, borderWidth: 3 },
         emphasis: { scaleSize: 4 },
         data,
       },

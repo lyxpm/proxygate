@@ -240,6 +240,8 @@ func (a *App) RefreshAdminHTTPS(ctx context.Context) {
 func (a *App) Restart(ctx context.Context) error {
 	a.restartMu.Lock()
 	defer a.restartMu.Unlock()
+	unlockConfig := a.lockConfigMutation()
+	defer unlockConfig()
 	a.log.Info("restart requested")
 
 	a.stopAdminHTTPS(ctx)

@@ -138,15 +138,11 @@ func (m *Manager) obtain(ctx context.Context, cert *storage.Certificate) ([]byte
 		if m.challenges == nil {
 			return nil, nil, errors.New("HTTP-01 is unavailable: challenge store is not configured")
 		}
-		var temp *http.Server
-		if !m.challenges.PortListening(80) {
-			srv, err := startChallengeServer(m.challenges)
-			if err != nil {
-				return nil, nil, fmt.Errorf("HTTP-01 requires port 80: %w", err)
-			}
-			temp = srv
-			defer temp.Close()
+		release, err := m.acquireHTTPChallengeServer()
+		if err != nil {
+			return nil, nil, fmt.Errorf("HTTP-01 requires port 80: %w", err)
 		}
+		defer release()
 		if err := client.Challenge.SetHTTP01Provider(&httpChallenge{store: m.challenges}); err != nil {
 			return nil, nil, err
 		}
@@ -223,6 +219,37 @@ func (h *httpChallenge) CleanUp(_ string, token, _ string) error {
 
 func (h *httpChallenge) Timeout() (time.Duration, time.Duration) {
 	return time.Minute, 2 * time.Second
+}
+
+// acquireHTTPChallengeServer shares one temporary port-80 listener across
+// concurrent HTTP-01 orders. The listener is closed only after the last order
+// releases it.
+func (m *Manager) acquireHTTPChallengeServer() (func(), error) {
+	m.challengeMu.Lock()
+	defer m.challengeMu.Unlock()
+	if m.challengeRefs == 0 {
+		if !m.challenges.PortListening(80) {
+			srv, err := startChallengeServer(m.challenges)
+			if err != nil {
+				return nil, err
+			}
+			m.challengeSrv = srv
+			m.challengeOwned = true
+		} else {
+			m.challengeOwned = false
+		}
+	}
+	m.challengeRefs++
+	return func() {
+		m.challengeMu.Lock()
+		defer m.challengeMu.Unlock()
+		m.challengeRefs--
+		if m.challengeRefs == 0 && m.challengeOwned && m.challengeSrv != nil {
+			_ = m.challengeSrv.Close()
+			m.challengeSrv = nil
+			m.challengeOwned = false
+		}
+	}, nil
 }
 
 // startChallengeServer listens on :80 for HTTP-01 when the proxy itself does

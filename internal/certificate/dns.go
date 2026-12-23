@@ -110,12 +110,49 @@ func (m *Manager) UpdateDNSProvider(ctx context.Context, id uint, in DNSProvider
 	if p.ProviderType != in.ProviderType && in.Credentials.Secret == "" && in.Credentials.ID == "" && len(in.Credentials.Extra) == 0 {
 		return nil, apperr.InvalidField("credentials", "changing the provider type requires new credentials")
 	}
+	providerChanged := p.ProviderType != in.ProviderType
 	p.ProviderType = in.ProviderType
 	if in.Enabled != nil {
 		p.Enabled = *in.Enabled
 	}
-	if in.Credentials.Secret != "" || in.Credentials.ID != "" || len(in.Credentials.Extra) > 0 {
-		raw, err := json.Marshal(in.Credentials)
+	hasNewExtra := false
+	for _, value := range in.Credentials.Extra {
+		if strings.TrimSpace(value) != "" {
+			hasNewExtra = true
+			break
+		}
+	}
+	hasNewCredentials := in.Credentials.Secret != "" || in.Credentials.ID != "" || hasNewExtra
+	if hasNewCredentials {
+		merged := in.Credentials
+		if !providerChanged {
+			// Empty fields mean "keep existing" in the edit form. Preserve the
+			// existing secret and merge only non-empty extra fields.
+			sealedRaw, err := m.box.Open(p.CredentialsEncrypted, fmt.Sprintf("dns-provider:%d", p.ID))
+			if err != nil {
+				return nil, err
+			}
+			var existing provider.Credentials
+			if err := json.Unmarshal(sealedRaw, &existing); err != nil {
+				return nil, err
+			}
+			if in.Credentials.ID != "" {
+				existing.ID = in.Credentials.ID
+			}
+			if in.Credentials.Secret != "" {
+				existing.Secret = in.Credentials.Secret
+			}
+			if existing.Extra == nil {
+				existing.Extra = map[string]string{}
+			}
+			for key, value := range in.Credentials.Extra {
+				if strings.TrimSpace(value) != "" {
+					existing.Extra[key] = value
+				}
+			}
+			merged = existing
+		}
+		raw, err := json.Marshal(merged)
 		if err != nil {
 			return nil, err
 		}

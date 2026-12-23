@@ -74,14 +74,24 @@ func probeApplication(ctx context.Context, up *applicationRuntime, node *balance
 			}
 			host = net.JoinHostPort(node.URL.Hostname(), port)
 		}
-		conn, err := safeDialer(timeout).DialContext(ctx, "tcp", host)
+		conn, err := safeDialer(timeout, up.allowLoopback).DialContext(ctx, "tcp", host)
 		if err != nil {
 			return err
 		}
 		return conn.Close()
 	}
 	target := *node.URL
-	target.Path = strings.TrimRight(node.URL.Path, "/") + "/" + strings.TrimLeft(up.health.Path, "/")
+	probePath := strings.TrimSpace(up.health.Path)
+	if probePath == "" {
+		probePath = "/"
+	}
+	relative, err := url.Parse(probePath)
+	if err != nil {
+		return fmt.Errorf("invalid health check path: %w", err)
+	}
+	target.Path = strings.TrimRight(node.URL.Path, "/") + "/" + strings.TrimLeft(relative.Path, "/")
+	target.RawPath = ""
+	target.RawQuery = relative.RawQuery
 	if target.Path == "" {
 		target.Path = "/"
 	}
@@ -92,7 +102,7 @@ func probeApplication(ctx context.Context, up *applicationRuntime, node *balance
 	req.Header.Set("User-Agent", "ProxyManager-HealthCheck")
 	client := up.healthClients[node.ID]
 	if client == nil {
-		client = newHealthClient(timeout, nc)
+		client = newHealthClient(timeout, nc, up.allowLoopback)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -105,13 +115,13 @@ func probeApplication(ctx context.Context, up *applicationRuntime, node *balance
 	return nil
 }
 
-func newHealthClient(timeout time.Duration, nc NodeConfig) *http.Client {
+func newHealthClient(timeout time.Duration, nc NodeConfig, allowLoopback bool) *http.Client {
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
 	return &http.Client{
 		Transport: &http.Transport{
-			DialContext: safeDialContext,
+			DialContext: safeDialContextFor(allowLoopback),
 			TLSClientConfig: &tls.Config{
 				MinVersion:         tls.VersionTLS12,
 				InsecureSkipVerify: !nc.TLSVerify, //nolint:gosec // per-node option

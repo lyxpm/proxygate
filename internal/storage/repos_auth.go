@@ -35,6 +35,32 @@ func (s *Store) UpdateUser(ctx context.Context, u *User) error {
 	return s.DB.WithContext(ctx).Save(u).Error
 }
 
+// UpdateUserAccess updates only administrator access fields. It never writes
+// back a previously read TOTP or login state.
+func (s *Store) UpdateUserAccess(ctx context.Context, id uint, role string, enabled bool, passwordHash string) error {
+	updates := map[string]any{"role": role, "enabled": enabled}
+	if passwordHash != "" {
+		updates["password_hash"] = passwordHash
+	}
+	return s.DB.WithContext(ctx).Model(&User{}).Where("id = ?", id).Updates(updates).Error
+}
+
+func (s *Store) UpdateUserPassword(ctx context.Context, id uint, passwordHash string) error {
+	return s.DB.WithContext(ctx).Model(&User{}).Where("id = ?", id).Update("password_hash", passwordHash).Error
+}
+
+func (s *Store) UpdateUserTOTP(ctx context.Context, id uint, secret string, enabled bool, step int64) error {
+	return s.DB.WithContext(ctx).Model(&User{}).Where("id = ?", id).Updates(map[string]any{
+		"totp_secret": secret, "totp_enabled": enabled, "last_totp_step": step,
+	}).Error
+}
+
+// TouchUserLogin updates only last_login_at so login cannot overwrite newer
+// role, enabled, password or TOTP state changed concurrently by an admin.
+func (s *Store) TouchUserLogin(ctx context.Context, id uint, at time.Time) error {
+	return s.DB.WithContext(ctx).Model(&User{}).Where("id = ?", id).Update("last_login_at", at).Error
+}
+
 // ClaimTOTPStep atomically records a TOTP time step, rejecting replay.
 func (s *Store) ClaimTOTPStep(ctx context.Context, userID uint, step int64) (bool, error) {
 	res := s.DB.WithContext(ctx).Model(&User{}).

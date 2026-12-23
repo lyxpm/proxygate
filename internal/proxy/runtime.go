@@ -59,6 +59,7 @@ type applicationRuntime struct {
 	bal           balancer.Balancer
 	health        HealthConfig
 	obs           Observer
+	allowLoopback bool
 	healthClients map[uint]*http.Client
 
 	mu    sync.Mutex
@@ -107,8 +108,8 @@ func (i *siteIndex) match(host string) *siteRuntime {
 		return s
 	}
 	labels := strings.Split(host, ".")
-	for n := 1; n < len(labels); n++ {
-		if s := i.wild[strings.Join(labels[n:], ".")]; s != nil {
+	if len(labels) > 1 {
+		if s := i.wild[strings.Join(labels[1:], ".")]; s != nil {
 			return s
 		}
 	}
@@ -180,8 +181,8 @@ func (c *certIndex) get(serverName string) (*tls.Certificate, error) {
 		return cert, nil
 	}
 	labels := strings.Split(name, ".")
-	for n := 1; n < len(labels); n++ {
-		if cert := c.wild[strings.Join(labels[n:], ".")]; cert != nil {
+	if len(labels) > 1 {
+		if cert := c.wild[strings.Join(labels[1:], ".")]; cert != nil {
 			return cert, nil
 		}
 	}
@@ -225,7 +226,7 @@ func (e *Engine) buildSnapshot(cfg *Config) (*snapshot, map[int]bool, error) {
 			healthy := nc.Enabled && nc.Healthy
 			if old != nil {
 				if ou := old.applications[uc.ID]; ou != nil {
-					if on := ou.byID[nc.ID]; on != nil {
+					if on := ou.byID[nc.ID]; on != nil && on.Enabled && on.URL.String() == node.URL.String() {
 						healthy = nc.Enabled && on.Healthy()
 					}
 				}
@@ -239,10 +240,11 @@ func (e *Engine) buildSnapshot(cfg *Config) (*snapshot, map[int]bool, error) {
 			bal:           balancer.New(uc.Strategy, nodes),
 			health:        uc.Health,
 			obs:           e.observer,
+			allowLoopback: e.allowLoopbackUpstream,
 			healthClients: make(map[uint]*http.Client, len(nodes)),
 		}
 		for _, nc := range uc.Nodes {
-			if client := newHealthClient(uc.Health.Timeout, nc); client != nil {
+			if client := newHealthClient(uc.Health.Timeout, nc, e.allowLoopbackUpstream); client != nil {
 				if up := ups[id]; up != nil {
 					up.healthClients[nc.ID] = client
 				}

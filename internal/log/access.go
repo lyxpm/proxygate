@@ -151,26 +151,29 @@ func (a *AccessLog) seedRecent(days int) {
 			count++
 		}
 	}
-	for d := 0; d < days; d++ {
-		path, err := a.FileForDate(now.AddDate(0, 0, -d).Format("2006-01-02"))
+	for d := days - 1; d >= 0; d-- {
+		date := now.AddDate(0, 0, -d).Format("2006-01-02")
+		files, err := a.FilesForDate(date)
 		if err != nil {
 			continue
 		}
-		file, err := os.Open(path)
-		if err != nil {
-			continue
-		}
-		scanner := bufio.NewScanner(file)
-		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		for scanner.Scan() {
-			var e Entry
-			if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
+		for _, path := range files {
+			file, err := os.Open(path)
+			if err != nil {
 				continue
 			}
-			e.Path = RedactRequestURI(e.Path)
-			add(e)
+			scanner := bufio.NewScanner(file)
+			scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+			for scanner.Scan() {
+				var e Entry
+				if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
+					continue
+				}
+				e.Path = RedactRequestURI(e.Path)
+				add(e)
+			}
+			_ = file.Close()
 		}
-		_ = file.Close()
 	}
 	if count == 0 {
 		return
@@ -438,6 +441,28 @@ func (a *AccessLog) gc() {
 			}
 		}
 	}
+}
+
+// FilesForDate returns the active daily file and all rotated segments for a
+// date in chronological order. Rotated files are named DATE-HHMMSS.jsonl.
+func (a *AccessLog) FilesForDate(date string) ([]string, error) {
+	if len(date) != 10 {
+		return nil, fmt.Errorf("invalid date")
+	}
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		return nil, fmt.Errorf("invalid date")
+	}
+	dir := filepath.Join(a.dataDir, "logs", "access")
+	segments, _ := filepath.Glob(filepath.Join(dir, date+"-*.jsonl"))
+	sort.Strings(segments)
+	active := filepath.Join(dir, date+".jsonl")
+	if _, err := os.Stat(active); err == nil {
+		segments = append(segments, active)
+	}
+	if len(segments) == 0 {
+		return nil, os.ErrNotExist
+	}
+	return segments, nil
 }
 
 // FileForDate returns the log file path for YYYY-MM-DD if it exists.

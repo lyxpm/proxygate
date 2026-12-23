@@ -45,7 +45,8 @@ type Deps struct {
 	Restart           func(context.Context) error
 	RefreshAdminHTTPS func(context.Context)
 	RestartProcess    func()
-	Rollback          func(context.Context, int) error
+	Rollback          func(context.Context, int) ([]RollbackWarning, error)
+	RollbackPreview   func(context.Context, int) ([]RollbackWarning, error)
 	StartedAt         time.Time
 	Version           string
 	Logger            *slog.Logger
@@ -113,12 +114,11 @@ func (s *Server) verifyReauth(w http.ResponseWriter, r *http.Request, password s
 		return false
 	}
 	ip := clientIP(r)
-	if s.Auth.ReauthBlocked(u.ID, ip) {
+	if !s.Auth.BeginReauth(u.ID, ip) {
 		s.fail(w, r, apperr.New(apperr.TooMany, "密码确认失败次数过多，请稍后再试"))
 		return false
 	}
 	if err := s.Auth.VerifyPassword(r.Context(), u.ID, password); err != nil {
-		s.Auth.ReauthFailed(u.ID, ip)
 		s.fail(w, r, err)
 		return false
 	}

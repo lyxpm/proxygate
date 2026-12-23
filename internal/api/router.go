@@ -26,7 +26,7 @@ func NewRouter(s *handler.Server) http.Handler {
 	r.Use(middleware.AccessLogger(s.Logger))
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Post("/auth/login", s.Login)
+		r.With(middleware.SameOrigin).Post("/auth/login", s.Login)
 		r.Get("/system/health", s.Health)
 		r.Get("/system/version", s.VersionInfo)
 
@@ -131,6 +131,7 @@ func NewRouter(s *handler.Server) http.Handler {
 			r.Get("/system/config-versions", s.ConfigVersions)
 			r.With(middleware.SessionOnly).Post("/system/config-versions/batch-delete", s.BatchDeleteConfigVersions)
 			r.With(middleware.SessionOnly).Post("/system/config-versions/{version}/rollback", s.RollbackConfig)
+			r.With(middleware.SessionOnly).Post("/system/config-versions/{version}/rollback/preview", s.RollbackConfigPreview)
 			r.With(middleware.SessionOnly).Delete("/system/config-versions/{version}", s.DeleteConfigVersion)
 			r.With(middleware.SessionOnly).Post("/system/backup", s.Backup)
 			r.With(middleware.SessionOnly).Post("/system/restore", s.Restore)

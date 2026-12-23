@@ -8,6 +8,7 @@ import type { EChartsOption } from 'echarts'
 import Chart from '@/components/Chart.vue'
 import type { TrafficPoint } from '@/api/types'
 import { formatBytes, formatNumber } from '@/api/client'
+import { t } from '@/i18n'
 import {
   CHART_COLORS,
   axisInterval,
@@ -36,12 +37,12 @@ function tooltipFormatter(params: unknown): string {
   if (!p) return ''
   const rows = [
     `<div class="chart-tooltip-time">${formatFullTime(p.time)}</div>`,
-    `<div class="chart-tooltip-row"><span class="chart-tooltip-label">请求数</span><b>${formatNumber(p.requests)}</b></div>`,
-    `<div class="chart-tooltip-row"><span class="chart-tooltip-label">入站流量</span><b>${formatBytes(p.inbound_bytes)}</b></div>`,
-    `<div class="chart-tooltip-row"><span class="chart-tooltip-label">出站流量</span><b>${formatBytes(p.outbound_bytes)}</b></div>`,
+    `<div class="chart-tooltip-row"><span class="chart-tooltip-label">${t('请求数')}</span><b>${formatNumber(p.requests)}</b></div>`,
+    `<div class="chart-tooltip-row"><span class="chart-tooltip-label">${t('入站流量')}</span><b>${formatBytes(p.inbound_bytes)}</b></div>`,
+    `<div class="chart-tooltip-row"><span class="chart-tooltip-label">${t('出站流量')}</span><b>${formatBytes(p.outbound_bytes)}</b></div>`,
   ]
   if (props.metric === 'latency') {
-    rows.push(`<div class="chart-tooltip-row"><span class="chart-tooltip-label">平均响应</span><b>${formatNumber(p.avg_ms)} ms</b></div>`)
+    rows.push(`<div class="chart-tooltip-row"><span class="chart-tooltip-label">${t('平均响应')}</span><b>${formatNumber(p.avg_ms)} ms</b></div>`)
     if (p.p95_ms !== undefined) {
       rows.push(`<div class="chart-tooltip-row"><span class="chart-tooltip-label">P95</span><b>${formatNumber(p.p95_ms)} ms</b></div>`)
     }
@@ -74,7 +75,7 @@ const series = computed(() => {
   if (props.metric === 'requests') {
     return [
       {
-        name: '请求数',
+        name: t('请求数'),
         type: 'bar' as const,
         data: props.points.map((p) => p.requests),
         barMaxWidth: 18,
@@ -86,7 +87,7 @@ const series = computed(() => {
   if (props.metric === 'latency') {
     const series: any[] = [
       {
-        name: '平均响应',
+        name: t('平均响应'),
         type: 'line' as const,
         smooth: true,
         showSymbol: false,
@@ -124,7 +125,7 @@ const series = computed(() => {
   }
   return [
     {
-      name: '入站流量',
+      name: t('入站流量'),
       type: 'line' as const,
       smooth: true,
       showSymbol: false,
@@ -135,7 +136,7 @@ const series = computed(() => {
       emphasis: { focus: 'series' as const },
     },
     {
-      name: '出站流量',
+      name: t('出站流量'),
       type: 'line' as const,
       smooth: true,
       showSymbol: false,
@@ -152,9 +153,9 @@ const option = computed<EChartsOption>(() => {
   const isTraffic = props.metric === 'traffic'
   const isLatency = props.metric === 'latency'
   const legendData = isTraffic
-    ? ['入站流量', '出站流量']
+    ? [t('入站流量'), t('出站流量')]
     : isLatency
-      ? ['平均响应', ...(props.points.some((p) => p.p95_ms !== undefined) ? ['P95'] : []), ...(props.points.some((p) => p.p99_ms !== undefined) ? ['P99'] : [])]
+      ? [t('平均响应'), ...(props.points.some((p) => p.p95_ms !== undefined) ? ['P95'] : []), ...(props.points.some((p) => p.p99_ms !== undefined) ? ['P99'] : [])]
       : []
   return {
     animationDuration: 250,
@@ -163,20 +164,20 @@ const option = computed<EChartsOption>(() => {
       trigger: 'axis',
       confine: true,
       formatter: tooltipFormatter,
-      backgroundColor: '#fff',
-      borderColor: '#E8EDF5',
-      textStyle: { color: '#334155', fontSize: 12 },
-      extraCssText: 'box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); border-radius: 8px;',
+      backgroundColor: CHART_COLORS.tooltipBg,
+      borderColor: CHART_COLORS.tooltipBorder,
+      textStyle: { color: CHART_COLORS.tooltipText, fontSize: 12 },
+      extraCssText: `box-shadow: ${CHART_COLORS.tooltipShadow}; border-radius: 8px;`,
       axisPointer: {
         type: 'cross',
-        lineStyle: { color: '#CBD5E1', type: 'dashed' },
-        crossStyle: { color: '#CBD5E1', type: 'dashed' },
+        lineStyle: { color: CHART_COLORS.pointer, type: 'dashed' },
+        crossStyle: { color: CHART_COLORS.pointer, type: 'dashed' },
       },
     },
     axisPointer: {
       type: 'cross',
-      lineStyle: { color: '#CBD5E1', type: 'dashed' },
-      crossStyle: { color: '#CBD5E1', type: 'dashed' },
+      lineStyle: { color: CHART_COLORS.pointer, type: 'dashed' },
+      crossStyle: { color: CHART_COLORS.pointer, type: 'dashed' },
     },
     legend: legendData.length
       ? {
@@ -192,7 +193,7 @@ const option = computed<EChartsOption>(() => {
       type: 'category',
       boundaryGap: !isLatency && !isTraffic,
       data: labels.value,
-      axisLine: { lineStyle: { color: '#E8EDF5' } },
+      axisLine: { lineStyle: { color: CHART_COLORS.axisLine } },
       axisTick: { show: false },
       axisLabel: {
         color: CHART_COLORS.axis,

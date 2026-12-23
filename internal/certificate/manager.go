@@ -4,6 +4,7 @@
 package certificate
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -48,6 +49,13 @@ type Manager struct {
 
 	jobMu sync.Mutex
 	jobs  map[uint]bool
+
+	pairMu sync.RWMutex
+
+	challengeMu    sync.Mutex
+	challengeRefs  int
+	challengeSrv   *http.Server
+	challengeOwned bool
 
 	warnMu sync.Mutex
 	warned map[uint]time.Time
@@ -272,9 +280,42 @@ func (m *Manager) RenewNow(ctx context.Context, id uint) error {
 	return m.saveIssued(ctx, cert, certPEM, keyPEM)
 }
 
+// CertificatePEMOnly returns only CERTIFICATE blocks from a PEM input. This
+// prevents a private key accidentally pasted into the certificate field from
+// being persisted in the publicly downloadable cert.pem file.
+func CertificatePEMOnly(raw []byte) ([]byte, error) {
+	var out bytes.Buffer
+	rest := raw
+	found := false
+	for {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if strings.Contains(block.Type, "PRIVATE KEY") {
+			return nil, errors.New("certificate PEM must not contain a private key")
+		}
+		if block.Type == "CERTIFICATE" {
+			found = true
+			if err := pem.Encode(&out, &pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !found {
+		return nil, errors.New("certificate PEM contains no CERTIFICATE block")
+	}
+	return out.Bytes(), nil
+}
+
 // Upload validates and stores a PEM pair.
 func (m *Manager) Upload(ctx context.Context, in UploadRequest) (*storage.Certificate, error) {
-	certPEM, keyPEM := []byte(in.CertificatePEM), []byte(in.PrivateKeyPEM)
+	certPEM, err := CertificatePEMOnly([]byte(in.CertificatePEM))
+	if err != nil {
+		return nil, apperr.InvalidField("certificate_pem", err.Error())
+	}
+	keyPEM := []byte(in.PrivateKeyPEM)
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
 		return nil, apperr.InvalidField("certificate_pem", "certificate and private key do not match: "+err.Error())
@@ -328,6 +369,10 @@ func (m *Manager) Delete(ctx context.Context, id uint) error {
 	if err != nil {
 		return err
 	}
+	if !m.beginJob(id) {
+		return apperr.Conflictf("certificate is being issued or renewed")
+	}
+	defer m.endJob(id)
 	used, err := m.store.CountSitesByCertificate(ctx, id)
 	if err != nil {
 		return err
@@ -353,6 +398,8 @@ func (m *Manager) Delete(ctx context.Context, id uint) error {
 
 // LoadPair reads the certificate and key for the proxy TLS index.
 func (m *Manager) LoadPair(cert *storage.Certificate) (*tls.Certificate, error) {
+	m.pairMu.RLock()
+	defer m.pairMu.RUnlock()
 	if cert == nil {
 		return nil, errors.New("nil certificate")
 	}
@@ -393,6 +440,11 @@ func (m *Manager) saveIssued(ctx context.Context, cert *storage.Certificate, cer
 	if err != nil {
 		return err
 	}
+	// The ACME context may be nearly exhausted right after a successful order.
+	// Persist and reload with an independent short-lived context.
+	persistCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ctx = persistCtx
 	now := time.Now()
 	cert.Status = "valid"
 	cert.Issuer = leaf.Issuer.String()
@@ -420,6 +472,11 @@ func (m *Manager) saveIssued(ctx context.Context, cert *storage.Certificate, cer
 }
 
 func (m *Manager) fail(ctx context.Context, cert *storage.Certificate, cause error) {
+	// Callers usually fail because their ACME context expired. Never use that
+	// cancelled context to persist failure state and retry backoff.
+	persistCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ctx = persistCtx
 	cert.RenewAttempts++
 	cert.LastError = cause.Error()
 	// Keep serving the previous certificate when one exists.
@@ -442,11 +499,17 @@ func (m *Manager) fail(ctx context.Context, cert *storage.Certificate, cause err
 }
 
 func (m *Manager) writePair(id uint, certPEM, keyPEM []byte) error {
+	m.pairMu.Lock()
+	defer m.pairMu.Unlock()
 	dir := m.dataPath(fmt.Sprintf("certificates/%d", id))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := writeFileAtomic(filepath.Join(dir, "cert.pem"), certPEM, 0o644); err != nil {
+	cleanPEM, err := CertificatePEMOnly(certPEM)
+	if err != nil {
+		return err
+	}
+	if err := writeFileAtomic(filepath.Join(dir, "cert.pem"), cleanPEM, 0o644); err != nil {
 		return err
 	}
 	if err := writeFileAtomic(filepath.Join(dir, "private.key"), keyPEM, 0o600); err != nil {

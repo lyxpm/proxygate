@@ -3,18 +3,18 @@
     <div class="page-toolbar">
       <div class="toolbar-left">
         <el-radio-group v-model="tab" @change="onTabChange">
-          <el-radio-button value="access">访问日志</el-radio-button>
-          <el-radio-button value="system">系统日志</el-radio-button>
-          <el-radio-button value="audit">操作审计</el-radio-button>
+          <el-radio-button value="access">{{ $t('访问日志') }}</el-radio-button>
+          <el-radio-button value="system">{{ $t('系统日志') }}</el-radio-button>
+          <el-radio-button value="audit">{{ $t('操作审计') }}</el-radio-button>
         </el-radio-group>
       </div>
       <div class="toolbar-right">
         <template v-if="tab === 'access'">
-          <el-switch v-model="live" active-text="实时" @change="toggleLive" />
-          <el-button :type="paused ? 'warning' : 'default'" size="small" @click="paused = !paused">{{ paused ? '继续' : '暂停' }}</el-button>
-          <el-button v-if="isAdmin" :icon="Download" size="small" @click="download">下载今日日志</el-button>
+          <el-switch v-model="live" :active-text="$t('实时')" @change="toggleLive" />
+          <el-button :type="paused ? 'warning' : 'default'" size="small" @click="paused = !paused">{{ paused ? $t('继续') : $t('暂停') }}</el-button>
+          <el-button v-if="isAdmin" :icon="Download" size="small" @click="download">{{ $t('下载今日日志') }}</el-button>
         </template>
-        <el-button :icon="Refresh" size="small" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" size="small" @click="load">{{ $t('刷新') }}</el-button>
       </div>
     </div>
 
@@ -22,16 +22,16 @@
       <div class="card">
         <div class="card-body" style="padding-bottom: 8px">
           <div class="toolbar-left">
-            <el-date-picker v-model="filters.date" type="date" value-format="YYYY-MM-DD" placeholder="按日期查询历史文件" clearable style="width: 190px" @change="loadAccess(1)" />
-            <el-input v-model="filters.q" placeholder="URL / 路径" clearable style="width: 220px" @keyup.enter="loadAccess(1)" />
-            <el-input v-model="filters.ip" placeholder="客户端 IP" clearable style="width: 170px" @keyup.enter="loadAccess(1)" />
-            <el-select v-model="filters.status" placeholder="状态码" clearable style="width: 130px" @change="loadAccess(1)">
+            <el-date-picker v-model="filters.date" type="date" value-format="YYYY-MM-DD" :placeholder="$t('按日期查询历史文件')" clearable style="width: 190px" @change="loadAccess(1)" />
+            <el-input v-model="filters.q" :placeholder="$t('URL / 路径')" clearable style="width: 220px" @keyup.enter="loadAccess(1)" />
+            <el-input v-model="filters.ip" :placeholder="$t('客户端 IP')" clearable style="width: 170px" @keyup.enter="loadAccess(1)" />
+            <el-select v-model="filters.status" :placeholder="$t('状态码')" clearable style="width: 130px" @change="loadAccess(1)">
               <el-option v-for="s in [200, 301, 302, 400, 401, 403, 404, 499, 500, 502, 503, 504]" :key="s" :label="String(s)" :value="String(s)" />
             </el-select>
-            <el-select v-model="filters.site_code" placeholder="站点" clearable style="width: 180px" @change="loadAccess(1)">
+            <el-select v-model="filters.site_code" :placeholder="$t('站点')" clearable style="width: 180px" @change="loadAccess(1)">
               <el-option v-for="s in sites" :key="s.code" :label="s.name" :value="s.code" />
             </el-select>
-            <el-button type="primary" @click="loadAccess(1)">查询</el-button>
+            <el-button type="primary" @click="loadAccess(1)">{{ $t('查询') }}</el-button>
           </div>
         </div>
         <el-table
@@ -42,27 +42,27 @@
           @row-click="showDetail"
           :row-class-name="rowClass"
         >
-          <el-table-column label="时间" width="170">
+          <el-table-column :label="$t('时间')" width="170">
             <template #default="{ row }">{{ formatTime(row.time) }}</template>
           </el-table-column>
-          <el-table-column label="状态" width="80">
+          <el-table-column :label="$t('状态')" width="80">
             <template #default="{ row }">
               <el-tag :type="statusType(row.status)" size="small" effect="plain">{{ row.status }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="method" label="方法" width="75" />
-          <el-table-column label="站点" width="130" show-overflow-tooltip>
+          <el-table-column prop="method" :label="$t('方法')" width="75" />
+          <el-table-column :label="$t('站点')" width="130" show-overflow-tooltip>
             <template #default="{ row }">{{ row.site_name || '-' }}</template>
           </el-table-column>
-          <el-table-column label="主机" width="150" show-overflow-tooltip>
+          <el-table-column :label="$t('主机')" width="150" show-overflow-tooltip>
             <template #default="{ row }">{{ row.domain }}</template>
           </el-table-column>
-          <el-table-column prop="path" label="路径" min-width="240" show-overflow-tooltip />
-          <el-table-column prop="client_ip" label="客户端" width="130" />
-          <el-table-column label="耗时" width="90">
+          <el-table-column prop="path" :label="$t('路径')" min-width="240" show-overflow-tooltip />
+          <el-table-column prop="client_ip" :label="$t('客户端')" width="130" />
+          <el-table-column :label="$t('耗时')" width="90">
             <template #default="{ row }">{{ row.duration_ms }} ms</template>
           </el-table-column>
-          <el-table-column prop="application" label="后端节点" width="150" show-overflow-tooltip />
+          <el-table-column prop="application" :label="$t('后端节点')" width="150" show-overflow-tooltip />
         </el-table>
         <div class="pagination">
           <el-pagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="total, prev, pager, next" background @current-change="loadAccess" />
@@ -74,25 +74,25 @@
       <div class="card">
         <div class="card-body">
           <div class="toolbar-left" style="margin-bottom: 10px">
-            <el-select v-model="systemLevel" placeholder="级别" clearable style="width: 130px" @change="loadSystem(1)">
-              <el-option label="信息" value="info" />
-              <el-option label="警告" value="warn" />
-              <el-option label="错误" value="error" />
+            <el-select v-model="systemLevel" :placeholder="$t('级别')" clearable style="width: 130px" @change="loadSystem(1)">
+              <el-option :label="$t('信息')" value="info" />
+              <el-option :label="$t('警告')" value="warn" />
+              <el-option :label="$t('错误')" value="error" />
             </el-select>
           </div>
           <el-table :data="systemLogs" size="small">
-            <el-table-column label="时间" width="180">
+            <el-table-column :label="$t('时间')" width="180">
               <template #default="{ row }">{{ formatTime(row.CreatedAt) }}</template>
             </el-table-column>
-            <el-table-column label="级别" width="90">
+            <el-table-column :label="$t('级别')" width="90">
               <template #default="{ row }">
                 <el-tag :type="levelTagType(row.Level)" size="small" effect="plain">{{ levelLabel(row.Level) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="分类" width="120">
+            <el-table-column :label="$t('分类')" width="120">
               <template #default="{ row }">{{ categoryLabel(row.Category) }}</template>
             </el-table-column>
-            <el-table-column label="内容" show-overflow-tooltip>
+            <el-table-column :label="$t('内容')" show-overflow-tooltip>
               <template #default="{ row }">{{ messageLabel(row.Message) }}</template>
             </el-table-column>
           </el-table>
@@ -107,27 +107,27 @@
       <div class="card">
         <div class="card-body">
           <el-table :data="auditLogs" size="small">
-            <el-table-column label="时间" width="180">
+            <el-table-column :label="$t('时间')" width="180">
               <template #default="{ row }">{{ formatTime(row.CreatedAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="170">
+            <el-table-column :label="$t('操作')" width="170">
               <template #default="{ row }">{{ auditActionLabel(row.Action) }}</template>
             </el-table-column>
-            <el-table-column label="资源" width="120">
+            <el-table-column :label="$t('资源')" width="120">
               <template #default="{ row }">{{ resourceLabel(row.ResourceType) }}</template>
             </el-table-column>
-            <el-table-column label="资源标识" width="150">
+            <el-table-column :label="$t('资源标识')" width="150">
               <template #default="{ row }">
                 <span class="code">{{ auditResourceLabel(row) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="ClientIP" label="客户端" width="130" />
-            <el-table-column label="结果" width="90">
+            <el-table-column prop="ClientIP" :label="$t('客户端')" width="130" />
+            <el-table-column :label="$t('结果')" width="90">
               <template #default="{ row }">
                 <el-tag :type="row.Result === 'success' ? 'success' : 'danger'" size="small" effect="plain">{{ resultLabel(row.Result) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="Detail" label="详情" show-overflow-tooltip />
+            <el-table-column prop="Detail" :label="$t('详情')" show-overflow-tooltip />
           </el-table>
           <div class="pagination">
             <el-pagination v-model:current-page="auditPage" :page-size="pageSize" :total="auditTotal" layout="total, prev, pager, next" background @current-change="loadAudit" />
@@ -136,8 +136,8 @@
       </div>
     </template>
 
-    <el-drawer v-model="detailDrawer" title="请求详情" size="560px">
-      <pre v-if="detail" style="white-space: pre-wrap; word-break: break-all; font-size: 12px; line-height: 1.7; background: #f8fafc; padding: 16px; border-radius: 8px">{{ JSON.stringify(detail, null, 2) }}</pre>
+    <el-drawer v-model="detailDrawer" :title="$t('请求详情')" size="560px">
+      <pre v-if="detail" style="white-space: pre-wrap; word-break: break-all; font-size: 12px; line-height: 1.7; background: var(--pm-surface-soft); padding: 16px; border-radius: 8px">{{ JSON.stringify(detail, null, 2) }}</pre>
     </el-drawer>
   </div>
 </template>
@@ -148,6 +148,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Download, Refresh } from '@element-plus/icons-vue'
 import { api, formatTime } from '@/api/client'
+import { t } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { auditActionLabel, categoryLabel, levelLabel, levelTagType, messageLabel, resourceLabel, resultLabel } from '@/utils/labels'
 import type { AccessLog, AuditLog, Page, Site, SystemLog } from '@/api/types'
@@ -196,7 +197,7 @@ function auditResourceLabel(row: AuditLog): string {
   const id = String(row.ResourceID || '')
   if (!id) return '-'
   const business = row.ResourceType === 'site' || row.ResourceType === 'application' || row.ResourceType === 'certificate'
-  if (business && /^\d+$/.test(id)) return `#${id}（旧 ID）`
+  if (business && /^\d+$/.test(id)) return t('#{id}（旧 ID）', { id })
   return id
 }
 
@@ -213,7 +214,7 @@ async function loadAccess(p = page.value) {
     access.value = data.items ?? []
     total.value = data.total
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载访问日志失败')
+    ElMessage.error(err instanceof Error ? err.message : t('加载访问日志失败'))
   }
 }
 
@@ -226,7 +227,7 @@ async function loadSystem(p = systemPage.value) {
     systemLogs.value = data.items ?? []
     systemTotal.value = data.total
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载系统日志失败')
+    ElMessage.error(err instanceof Error ? err.message : t('加载系统日志失败'))
   }
 }
 
@@ -238,7 +239,7 @@ async function loadAudit(p = auditPage.value) {
     auditLogs.value = data.items ?? []
     auditTotal.value = data.total
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载审计日志失败')
+    ElMessage.error(err instanceof Error ? err.message : t('加载审计日志失败'))
   }
 }
 

@@ -101,7 +101,7 @@ func (s *Service) resolveApplication(ctx context.Context, in ImportInput) (uint,
 	if in.ApplicationCode != "" {
 		up, err := s.store.GetApplicationByCode(ctx, in.ApplicationCode)
 		if err != nil {
-			return 0, apperr.InvalidField("application_code", "application not found")
+			return 0, apperr.InvalidField("application_code", "所选应用服务不存在")
 		}
 		return up.ID, nil
 	}
@@ -119,14 +119,14 @@ func (s *Service) resolveApplication(ctx context.Context, in ImportInput) (uint,
 	if in.ApplicationID != nil && *in.ApplicationID != 0 {
 		return *in.ApplicationID, nil
 	}
-	return 0, apperr.InvalidField("application_id", "application is required")
+	return 0, apperr.InvalidField("application_id", "必须选择应用服务")
 }
 
 func (s *Service) resolveCertificate(ctx context.Context, in ImportInput) (*uint, error) {
 	if in.CertificateCode != "" {
 		c, err := s.store.GetCertificateByCode(ctx, in.CertificateCode)
 		if err != nil {
-			return nil, apperr.InvalidField("certificate_code", "certificate not found")
+			return nil, apperr.InvalidField("certificate_code", "所选证书不存在")
 		}
 		id := c.ID
 		return &id, nil

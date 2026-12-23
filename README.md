@@ -28,7 +28,7 @@ curl http://127.0.0.1:18080/api/v1/system/health
 本地构建：
 
 ```bash
-docker build --build-arg VERSION=0.1.4 -t proxygate:latest .
+docker build --build-arg VERSION=0.1.5 -t proxygate:latest .
 PROXYGATE_IMAGE=proxygate:latest docker compose up -d
 ```
 

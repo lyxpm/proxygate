@@ -20,7 +20,7 @@ func (h *LatencyHistogram) Add(ms int64) {
 		ms = 0
 	}
 	for i, bound := range LatencyBounds {
-		if ms < bound {
+		if ms <= bound {
 			h[i]++
 			return
 		}

@@ -73,6 +73,7 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, role string, enabled 
 			return nil, err
 		}
 	}
+	roleChanged := RoleOf(user) != role
 	losingAdmin := RoleOf(user) == "admin" && (role != "admin" || !enabled)
 	if losingAdmin {
 		admins, err := s.store.CountAdmins(ctx)
@@ -85,21 +86,25 @@ func (s *Service) UpdateUser(ctx context.Context, id uint, role string, enabled 
 	}
 	user.Role = role
 	user.Enabled = enabled
+	passwordHash := ""
 	if password != "" {
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
 		if err != nil {
 			return nil, err
 		}
 		user.PasswordHash = string(hash)
+		passwordHash = user.PasswordHash
 	}
-	if err := s.store.UpdateUser(ctx, user); err != nil {
+	if err := s.store.UpdateUserAccess(ctx, id, role, enabled, passwordHash); err != nil {
 		return nil, err
 	}
-	if !enabled || password != "" {
-		_ = s.store.DeleteUserSessions(ctx, id)
-	}
-	if !enabled || password != "" {
-		_ = s.store.DeleteUserAPITokens(ctx, id)
+	if !enabled || password != "" || roleChanged {
+		if err := s.store.DeleteUserSessions(ctx, id); err != nil {
+			return nil, err
+		}
+		if err := s.store.DeleteUserAPITokens(ctx, id); err != nil {
+			return nil, err
+		}
 	}
 	if password != "" && s.passwordChanged != nil {
 		s.passwordChanged()

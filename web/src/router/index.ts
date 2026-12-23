@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { t } from '@/i18n'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -44,7 +45,7 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  document.title = to.meta.title ? `${to.meta.title as string} · ProxyGate` : 'ProxyGate'
+  document.title = to.meta.title ? `${t(to.meta.title)} · ProxyGate` : 'ProxyGate'
 })
 
 export default router

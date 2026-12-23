@@ -206,7 +206,7 @@ func (s *Server) DownloadAccessLog(w http.ResponseWriter, r *http.Request) {
 	if date == "" {
 		date = time.Now().Format("2006-01-02")
 	}
-	path, err := s.Access.FileForDate(date)
+	files, err := s.Access.FilesForDate(date)
 	if err != nil {
 		s.fail(w, r, apperr.NotFoundf("no access log for %s", date))
 		return
@@ -214,27 +214,29 @@ func (s *Server) DownloadAccessLog(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, "download_access_log", "access_log", nil, "success", map[string]any{"date": date})
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="access-%s.jsonl"`, date))
-	f, err := os.Open(path)
-	if err != nil {
-		s.fail(w, r, apperr.NotFoundf("no access log for %s", date))
-		return
-	}
-	defer f.Close()
 	w.WriteHeader(http.StatusOK)
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		var e applog.Entry
-		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
-			continue
-		}
-		e.Path = applog.RedactRequestURI(e.Path)
-		line, err := json.Marshal(e)
+	for _, path := range files {
+		f, err := os.Open(path)
 		if err != nil {
 			continue
 		}
-		if _, err := w.Write(append(line, '\n')); err != nil {
-			return
+		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for scanner.Scan() {
+			var e applog.Entry
+			if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
+				continue
+			}
+			e.Path = applog.RedactRequestURI(e.Path)
+			line, err := json.Marshal(e)
+			if err != nil {
+				continue
+			}
+			if _, err := w.Write(append(line, '\n')); err != nil {
+				_ = f.Close()
+				return
+			}
 		}
+		_ = f.Close()
 	}
 }

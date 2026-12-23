@@ -1,25 +1,29 @@
 <template>
   <div class="site-ranking">
-    <el-table
-      v-if="items.length"
-      :data="items.slice(0, limit)"
-      size="small"
-      style="width: 100%"
-      row-class-name="site-ranking-row"
-      @row-click="openSite"
-    >
-      <el-table-column prop="site_name" label="站点" min-width="130" show-overflow-tooltip />
-      <el-table-column label="请求" width="90" align="right">
-        <template #default="{ row }">{{ formatNumber(row.requests) }}</template>
-      </el-table-column>
-      <el-table-column label="入站" width="90" align="right">
-        <template #default="{ row }">{{ formatBytes(row.inbound_bytes) }}</template>
-      </el-table-column>
-      <el-table-column label="出站" width="90" align="right">
-        <template #default="{ row }">{{ formatBytes(row.outbound_bytes) }}</template>
-      </el-table-column>
-    </el-table>
-    <div v-else class="empty site-ranking-empty">所选时间范围内暂无站点流量</div>
+    <template v-if="items.length">
+      <div class="site-ranking-head" aria-hidden="true">
+        <span>{{ $t('站点') }}</span>
+        <span>{{ $t('请求') }}</span>
+        <span>{{ $t('入站') }}</span>
+        <span>{{ $t('出站') }}</span>
+      </div>
+      <div
+        v-for="row in items.slice(0, limit)"
+        :key="row.site_code"
+        class="site-ranking-row"
+        role="button"
+        tabindex="0"
+        @click="openSite(row)"
+        @keydown.enter="openSite(row)"
+        @keydown.space.prevent="openSite(row)"
+      >
+        <span class="ranking-site" :title="row.site_name">{{ row.site_name }}</span>
+        <span class="ranking-value">{{ formatNumber(row.requests) }}</span>
+        <span class="ranking-traffic">{{ formatBytes(row.inbound_bytes) }}</span>
+        <span class="ranking-traffic">{{ formatBytes(row.outbound_bytes) }}</span>
+      </div>
+    </template>
+    <div v-else class="empty site-ranking-empty">{{ $t('所选时间范围内暂无站点流量') }}</div>
   </div>
 </template>
 

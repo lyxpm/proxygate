@@ -25,6 +25,7 @@ const (
 // Error is a service error with a stable kind and an optional field name.
 type Error struct {
 	Kind    Kind
+	Code    string
 	Message string
 	Field   string
 	Err     error
@@ -41,6 +42,28 @@ func (e *Error) Unwrap() error { return e.Err }
 
 // New creates an error of kind.
 func New(kind Kind, msg string) *Error { return &Error{Kind: kind, Message: msg} }
+
+// NewCode creates an error with a stable machine-readable code.
+func NewCode(kind Kind, code, msg string) *Error {
+	return &Error{Kind: kind, Code: code, Message: msg}
+}
+
+// WithCode attaches a stable code to an existing error and returns it.
+func WithCode(err *Error, code string) *Error {
+	if err != nil {
+		err.Code = code
+	}
+	return err
+}
+
+// CodeOf returns the explicit code of err, if any.
+func CodeOf(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
+}
 
 // Invalidf creates a validation error.
 func Invalidf(format string, args ...any) *Error {

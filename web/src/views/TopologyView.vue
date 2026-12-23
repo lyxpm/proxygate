@@ -2,18 +2,18 @@
   <div class="page">
     <div class="page-toolbar">
       <div class="toolbar-left">
-        <el-tag type="info" effect="plain">配置驱动拓扑</el-tag>
-        <span class="muted tiny">用户端 → 代理引擎 → 站点 → 应用服务 → 后端节点</span>
+        <el-tag type="info" effect="plain">{{ $t('配置驱动拓扑') }}</el-tag>
+        <span class="muted tiny">{{ $t('用户端 → 代理引擎 → 站点 → 应用服务 → 后端节点') }}</span>
       </div>
       <div class="toolbar-right">
-        <el-button :icon="Refresh" @click="load()">刷新</el-button>
+        <el-button :icon="Refresh" @click="load()">{{ $t('刷新') }}</el-button>
       </div>
     </div>
 
     <div class="topo-stats">
-      <div class="topo-stat"><span>站点</span><b>{{ siteCount }}</b></div>
-      <div class="topo-stat"><span>应用服务</span><b>{{ poolCount }}</b></div>
-      <div class="topo-stat"><span>健康节点</span><b>{{ healthyNodes }}<i>/{{ nodeCount }}</i></b></div>
+      <div class="topo-stat"><span>{{ $t('站点') }}</span><b>{{ siteCount }}</b></div>
+      <div class="topo-stat"><span>{{ $t('应用服务') }}</span><b>{{ poolCount }}</b></div>
+      <div class="topo-stat"><span>{{ $t('健康节点') }}</span><b>{{ healthyNodes }}<i>/{{ nodeCount }}</i></b></div>
       <div class="topo-stat"><span>QPS</span><b>{{ totalQPS }}</b></div>
     </div>
 
@@ -21,16 +21,16 @@
       <div class="topo-card" v-loading="loading">
         <div class="topo-card-head">
           <div class="topo-legend">
-            <span class="legend-item"><i class="legend-line solid"></i>配置连接</span>
-            <span class="legend-item"><i class="legend-line dashed"></i>实时流量</span>
+            <span class="legend-item"><i class="legend-line solid"></i>{{ $t('配置连接') }}</span>
+            <span class="legend-item"><i class="legend-line dashed"></i>{{ $t('实时流量') }}</span>
           </div>
           <div class="topo-controls">
             <el-radio-group v-model="layout" size="small">
-              <el-radio-button value="vertical">竖向</el-radio-button>
-              <el-radio-button value="horizontal">横向</el-radio-button>
+              <el-radio-button value="vertical">{{ $t('竖向') }}</el-radio-button>
+              <el-radio-button value="horizontal">{{ $t('横向') }}</el-radio-button>
             </el-radio-group>
-            <el-button size="small" :icon="Grid" @click="alignNodes">对齐</el-button>
-            <el-switch v-model="showTraffic" size="small" active-text="流量走势" />
+            <el-button size="small" :icon="Grid" @click="alignNodes">{{ $t('对齐') }}</el-button>
+            <el-switch v-model="showTraffic" size="small" :active-text="$t('流量走势')" />
           </div>
         </div>
         <div class="topo-wrap">
@@ -57,7 +57,7 @@
                 <div class="node-sub">{{ data.sub }}</div>
               </div>
             </template>
-            <Background :gap="20" :size="1.2" pattern-color="#dbe4f0" />
+            <Background :gap="20" :size="1.2" :pattern-color="patternColor" />
             <Controls />
           </VueFlow>
         </div>
@@ -65,7 +65,7 @@
 
       <div class="card topo-detail">
         <div class="card-body">
-          <div class="card-title"><span>节点详情</span></div>
+          <div class="card-title"><span>{{ $t('节点详情') }}</span></div>
           <template v-if="selected">
             <div class="detail-head">
               <div>
@@ -76,59 +76,59 @@
                 :type="selected.data.bad ? 'danger' : 'success'"
                 size="small"
                 effect="plain"
-              >{{ selected.data.bad ? '异常' : '运行中' }}</el-tag>
+              >{{ selected.data.bad ? $t('异常') : $t('运行中') }}</el-tag>
             </div>
 
             <template v-if="selected.data.kind !== 'certificate'">
               <div class="detail-stats">
                 <div class="detail-stat"><span>QPS</span><b>{{ metric(selected.data, 'qps') }}</b></div>
-                <div class="detail-stat"><span>进行中</span><b>{{ metric(selected.data, 'active') }}</b></div>
-                <div class="detail-stat"><span>累计请求</span><b>{{ formatNumber(Number(selected.data.total_requests ?? 0)) }}</b></div>
-                <div class="detail-stat"><span>活动 IP</span><b>{{ metric(selected.data, 'active_ips') }}</b></div>
+                <div class="detail-stat"><span>{{ $t('进行中') }}</span><b>{{ metric(selected.data, 'active') }}</b></div>
+                <div class="detail-stat"><span>{{ $t('累计请求') }}</span><b>{{ formatNumber(Number(selected.data.total_requests ?? 0)) }}</b></div>
+                <div class="detail-stat"><span>{{ $t('活动 IP') }}</span><b>{{ metric(selected.data, 'active_ips') }}</b></div>
               </div>
-              <div class="spark-title">近 60 秒每秒请求数</div>
+              <div class="spark-title">{{ $t('近 60 秒每秒请求数') }}</div>
               <Chart v-if="hasRequestTraffic" :option="requestSpark" height="84px" />
-              <div v-else class="spark-empty">暂无流量</div>
-              <div class="spark-title">近 60 秒每秒流量</div>
+              <div v-else class="spark-empty">{{ $t('暂无流量') }}</div>
+              <div class="spark-title">{{ $t('近 60 秒每秒流量') }}</div>
               <Chart v-if="hasByteTraffic" :option="trafficSpark" height="84px" />
-              <div v-else class="spark-empty">暂无流量</div>
+              <div v-else class="spark-empty">{{ $t('暂无流量') }}</div>
             </template>
 
             <dl class="summary-grid" style="grid-template-columns: 82px 1fr; margin-top: 16px">
-              <dt>类型</dt><dd>{{ kindLabel(s(selected.data, 'kind')) }}</dd>
-              <dt>名称</dt><dd>{{ selected.data.label }}</dd>
+              <dt>{{ $t('类型') }}</dt><dd>{{ kindLabel(s(selected.data, 'kind')) }}</dd>
+              <dt>{{ $t('名称') }}</dt><dd>{{ selected.data.label }}</dd>
               <template v-if="selected.data.kind === 'site'">
-                <dt>域名</dt><dd>{{ list(selected.data, 'domains') }}</dd>
-                <dt>协议</dt><dd>{{ selected.data.protocol }} :{{ selected.data.port }}</dd>
-                <dt>状态</dt><dd>{{ selected.data.enabled ? '已启用' : '已禁用' }} · {{ selected.data.healthy ? '应用服务健康' : '应用服务异常' }}</dd>
+                <dt>{{ $t('域名') }}</dt><dd>{{ list(selected.data, 'domains') }}</dd>
+                <dt>{{ $t('协议') }}</dt><dd>{{ selected.data.protocol }} :{{ selected.data.port }}</dd>
+                <dt>{{ $t('状态') }}</dt><dd>{{ selected.data.enabled ? $t('已启用') : $t('已禁用') }} · {{ selected.data.healthy ? $t('应用服务健康') : $t('应用服务异常') }}</dd>
               </template>
               <template v-if="selected.data.kind === 'application'">
-                <dt>策略</dt><dd>{{ strategyLabel(s(selected.data, 'strategy')) }}</dd>
-                <dt>节点</dt><dd>{{ selected.data.healthy }} / {{ selected.data.nodes }} 健康</dd>
+                <dt>{{ $t('策略') }}</dt><dd>{{ strategyLabel(s(selected.data, 'strategy')) }}</dd>
+                <dt>{{ $t('节点') }}</dt><dd>{{ selected.data.healthy }} / {{ selected.data.nodes }} {{ $t('健康') }}</dd>
               </template>
               <template v-if="selected.data.kind === 'application_node'">
-                <dt>地址</dt><dd>{{ selected.data.address }}</dd>
-                <dt>权重</dt><dd>{{ selected.data.weight }} · 优先级 {{ selected.data.priority }}</dd>
-                <dt>状态</dt><dd>{{ selected.data.healthy ? '健康' : '异常' }}</dd>
+                <dt>{{ $t('地址') }}</dt><dd>{{ selected.data.address }}</dd>
+                <dt>{{ $t('权重') }}</dt><dd>{{ selected.data.weight }} {{ $t('· 优先级') }} {{ selected.data.priority }}</dd>
+                <dt>{{ $t('状态') }}</dt><dd>{{ selected.data.healthy ? $t('健康') : $t('异常') }}</dd>
               </template>
               <template v-if="selected.data.kind === 'certificate'">
-                <dt>域名</dt><dd>{{ list(selected.data, 'domains') }}</dd>
-                <dt>状态</dt><dd>{{ selected.data.status }}</dd>
-                <dt>到期</dt><dd>{{ formatTime(s(selected.data, 'expires_at')) }}</dd>
+                <dt>{{ $t('域名') }}</dt><dd>{{ list(selected.data, 'domains') }}</dd>
+                <dt>{{ $t('状态') }}</dt><dd>{{ selected.data.status }}</dd>
+                <dt>{{ $t('到期') }}</dt><dd>{{ formatTime(s(selected.data, 'expires_at')) }}</dd>
               </template>
               <template v-if="selected.data.kind === 'proxy'">
-                <dt>运行</dt><dd>{{ selected.data.running ? '运行中' : '未运行' }}</dd>
-                <dt>连接</dt><dd>{{ selected.data.connections }}</dd>
+                <dt>{{ $t('运行') }}</dt><dd>{{ selected.data.running ? $t('运行中') : $t('未运行') }}</dd>
+                <dt>{{ $t('连接') }}</dt><dd>{{ selected.data.connections }}</dd>
               </template>
             </dl>
           </template>
-          <el-empty v-else description="点击拓扑节点查看详情" :image-size="80" />
+          <el-empty v-else :description="$t('点击拓扑节点查看详情')" :image-size="80" />
           <el-alert
             style="margin-top: 14px"
             type="info"
             :closable="false"
             show-icon
-            title="节点可拖动，滚轮缩放；线宽随 QPS 变化。"
+            :title="$t('节点可拖动，滚轮缩放；线宽随 QPS 变化。')"
           />
         </div>
       </div>
@@ -149,6 +149,9 @@ import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
 import Chart from '@/components/Chart.vue'
 import { api, formatBytes, formatNumber, formatTime } from '@/api/client'
+import { t } from '@/i18n'
+import { usePreferencesStore } from '@/stores/preferences'
+import { CHART_COLORS } from '@/utils/chartTheme'
 
 interface TopoNode {
   id: string
@@ -185,6 +188,8 @@ interface FlowEdge {
   qps?: number
 }
 
+const preferences = usePreferencesStore()
+const patternColor = computed(() => (preferences.resolvedTheme === 'dark' ? '#33465c' : '#dbe4f0'))
 const loading = ref(false)
 const nodes = ref<TopoNode[]>([])
 const edges = ref<TopoEdge[]>([])
@@ -198,9 +203,9 @@ watch(layout, () => {
 })
 
 const kindLabel = (kind: string) =>
-  ({ internet: '用户端', proxy: '代理引擎', site: '站点', application: '应用服务', application_node: '后端节点', certificate: '证书' }[kind] || kind)
+  t({ internet: '用户端', proxy: '代理引擎', site: '站点', application: '应用服务', application_node: '后端节点', certificate: '证书' }[kind] || kind)
 const strategyLabel = (strategy: string) =>
-  ({ round_robin: '轮询', weighted_round_robin: '加权轮询', failover: '主备切换', ip_hash: 'IP Hash', least_connections: '最少连接' }[strategy] || strategy || '-')
+  t({ round_robin: '轮询', weighted_round_robin: '加权轮询', failover: '主备切换', ip_hash: 'IP Hash', least_connections: '最少连接' }[strategy] || strategy || '-')
 const s = (data: Record<string, unknown>, key: string) => (data[key] == null ? '' : String(data[key]))
 const list = (data: Record<string, unknown>, key: string) => (Array.isArray(data[key]) ? (data[key] as string[]).join(', ') : '')
 const metric = (data: Record<string, unknown>, key: string) => {
@@ -345,21 +350,27 @@ const flowNodes = computed<FlowNode[]>(() => {
     const bad = n.data.bad === true || n.data.healthy === false || n.data.status === 'error'
     const sub =
       n.type === 'internet'
-        ? `公网入口 · ${n.data.qps ?? 0}/s`
+        ? t('公网入口 · {qps}/s', { qps: Number(n.data.qps ?? 0) })
         : n.type === 'proxy'
-          ? `运行中 · ${n.data.connections ?? 0} 连接 · ${n.data.qps ?? 0}/s`
+          ? t('运行中 · {connections} 连接 · {qps}/s', { connections: Number(n.data.connections ?? 0), qps: Number(n.data.qps ?? 0) })
           : n.type === 'site'
             ? `:${n.data.port} · ${n.data.qps ?? 0}/s`
             : n.type === 'application'
-              ? `${n.data.healthy}/${n.data.nodes} 节点 · ${n.data.qps ?? 0}/s`
+              ? t('{healthy}/{nodes} 节点 · {qps}/s', { healthy: Number(n.data.healthy ?? 0), nodes: Number(n.data.nodes ?? 0), qps: Number(n.data.qps ?? 0) })
               : n.type === 'application_node'
-                ? `权重 ${n.data.weight} · ${n.data.qps ?? 0}/s`
+                ? t('权重 {weight} · {qps}/s', { weight: String(n.data.weight ?? ''), qps: Number(n.data.qps ?? 0) })
                 : `${n.data.status || ''}`
     return {
       id: n.id,
       type: 'pm',
       position: pinned.value[n.id] || positions.get(n.id) || { x: 0, y: 0 },
-      data: { ...n.data, label: n.label, sub, kind: n.data.kind || n.type, bad },
+      data: {
+        ...n.data,
+        label: n.type === 'internet' || n.type === 'proxy' ? t(n.label) : n.label,
+        sub,
+        kind: n.data.kind || n.type,
+        bad,
+      },
     }
   })
 })
@@ -404,7 +415,7 @@ const flowEdges = computed<FlowEdge[]>(() => {
     }
     out.push({
       ...base,
-      style: { stroke: '#94a3b8', strokeWidth: 2.2 },
+      style: { stroke: CHART_COLORS.pointer, strokeWidth: 2.2 },
     })
     if (e.animated && showTraffic.value) {
       out.push({
@@ -446,7 +457,7 @@ async function load(silent = false) {
       selected.value = flowNodes.value.find((n) => n.data.kind === 'site') || flowNodes.value[0]
     }
   } catch (err) {
-    if (!silent) ElMessage.error(err instanceof Error ? err.message : '加载拓扑失败')
+    if (!silent) ElMessage.error(err instanceof Error ? err.message : t('加载拓扑失败'))
   } finally {
     if (!silent) loading.value = false
   }

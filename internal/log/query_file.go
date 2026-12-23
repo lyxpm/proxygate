@@ -11,15 +11,10 @@ import (
 // QueryFile reads a daily JSONL access log and applies the same filters as the
 // in-memory ring. Results are returned newest first.
 func (a *AccessLog) QueryFile(date string, f Filter) ([]Entry, int64, error) {
-	path, err := a.FileForDate(date)
+	files, err := a.FilesForDate(date)
 	if err != nil {
 		return nil, 0, err
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer file.Close()
 	if f.Page < 1 {
 		f.Page = 1
 	}
@@ -36,21 +31,29 @@ func (a *AccessLog) QueryFile(date string, f Filter) ([]Entry, int64, error) {
 	}
 	window := make([]Entry, need)
 	var total int64
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		var e Entry
-		if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
-			continue
+	for _, path := range files {
+		file, err := os.Open(path)
+		if err != nil {
+			return nil, 0, err
 		}
-		e.Path = RedactRequestURI(e.Path)
-		if matchesFilter(e, f) {
-			window[total%int64(need)] = e
-			total++
+		scanner := bufio.NewScanner(file)
+		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for scanner.Scan() {
+			var e Entry
+			if err := json.Unmarshal(scanner.Bytes(), &e); err != nil {
+				continue
+			}
+			e.Path = RedactRequestURI(e.Path)
+			if matchesFilter(e, f) {
+				window[total%int64(need)] = e
+				total++
+			}
 		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, 0, err
+		scanErr := scanner.Err()
+		_ = file.Close()
+		if scanErr != nil {
+			return nil, 0, scanErr
+		}
 	}
 	n := int(total)
 	startOffset := 0

@@ -42,6 +42,11 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	in.Username = strings.TrimSpace(in.Username)
+	if len(in.Username) > 64 || len(in.Password) > 1024 {
+		s.fail(w, r, apperr.Invalidf("登录凭据长度无效"))
+		return
+	}
 	user, token, err := s.Auth.Login(r.Context(), in.Username, in.Password, clientIP(r), r.UserAgent(), in.TOTPCode)
 	if err != nil {
 		s.audit(r, "login", "user", nil, "failure", map[string]any{"username": strings.TrimSpace(in.Username)})

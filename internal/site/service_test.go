@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/proxygate/proxygate/internal/apperr"
 	"github.com/proxygate/proxygate/internal/storage"
 )
 
@@ -44,6 +45,37 @@ func TestNormalizeRateOptions(t *testing.T) {
 	if _, err := normalizeOptions(Options{RateLimitEnabled: true, RateLimitPerSecond: 5}); err == nil {
 		t.Fatal("expected invalid rate burst")
 	}
+}
+
+func TestEnableSiteRejectsDisabledApplication(t *testing.T) {
+	svc, store, upID := newSiteFixture(t)
+	ctx := context.Background()
+	site, err := svc.Create(ctx, Input{Name: "disabled-app-site", ListenPort: 18084, Domains: []string{"disabled-app.test"}, Protocol: "http", ApplicationID: upID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetEnabled(ctx, site.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	up, err := store.GetApplication(ctx, upID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up.Enabled = false
+	if err := store.UpdateApplication(ctx, up); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetEnabled(ctx, site.ID, true); err == nil || apperrKind(err) != "conflict" {
+		t.Fatalf("expected conflict when enabling site with disabled application, got %v", err)
+	}
+	got, err := store.GetSite(ctx, site.ID)
+	if err != nil || got.Enabled {
+		t.Fatalf("site must remain disabled after rejected enable: %v %+v", err, got)
+	}
+}
+
+func apperrKind(err error) string {
+	return string(apperr.KindOf(err))
 }
 
 func TestSiteValidationAndConflicts(t *testing.T) {

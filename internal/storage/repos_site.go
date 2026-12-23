@@ -44,7 +44,14 @@ func (s *Store) GetSiteByCode(ctx context.Context, code string) (*Site, error) {
 
 // CreateSite inserts a site.
 func (s *Store) CreateSite(ctx context.Context, site *Site) error {
-	return s.DB.WithContext(ctx).Omit("Application", "Certificate").Create(site).Error
+	wantEnabled := site.Enabled
+	if err := s.DB.WithContext(ctx).Omit("Application", "Certificate").Select("*").Create(site).Error; err != nil {
+		return err
+	}
+	if !wantEnabled {
+		return s.DB.WithContext(ctx).Model(&Site{}).Where("id = ?", site.ID).UpdateColumn("enabled", false).Error
+	}
+	return nil
 }
 
 // UpdateSite saves all mutable columns; associations are managed elsewhere.
@@ -100,7 +107,14 @@ func (s *Store) GetApplicationByCode(ctx context.Context, code string) (*Applica
 // CreateApplication inserts an application and its nodes atomically.
 func (s *Store) CreateApplication(ctx context.Context, up *Application) error {
 	return s.tx(func(tx *gorm.DB) error {
-		return tx.WithContext(ctx).Create(up).Error
+		wantEnabled := up.Enabled
+		if err := tx.WithContext(ctx).Select("*").Create(up).Error; err != nil {
+			return err
+		}
+		if !wantEnabled {
+			return tx.WithContext(ctx).Model(&Application{}).Where("id = ?", up.ID).UpdateColumn("enabled", false).Error
+		}
+		return nil
 	})
 }
 
@@ -277,10 +291,16 @@ func (s *Store) ReplaceConfig(ctx context.Context, sites []Site, ups []Applicati
 		}
 		for i := range ups {
 			up := ups[i]
+			wantEnabled := up.Enabled
 			nodes := up.Nodes
 			up.Nodes = nil
-			if err := tx.WithContext(ctx).Omit("Nodes").Create(&up).Error; err != nil {
+			if err := tx.WithContext(ctx).Omit("Nodes").Select("*").Create(&up).Error; err != nil {
 				return err
+			}
+			if !wantEnabled {
+				if err := tx.WithContext(ctx).Model(&Application{}).Where("id = ?", up.ID).UpdateColumn("enabled", false).Error; err != nil {
+					return err
+				}
 			}
 			for j := range nodes {
 				node := nodes[j]
@@ -292,8 +312,14 @@ func (s *Store) ReplaceConfig(ctx context.Context, sites []Site, ups []Applicati
 		}
 		for i := range sites {
 			site := sites[i]
-			if err := tx.WithContext(ctx).Omit("Application", "Certificate").Create(&site).Error; err != nil {
+			wantEnabled := site.Enabled
+			if err := tx.WithContext(ctx).Omit("Application", "Certificate").Select("*").Create(&site).Error; err != nil {
 				return err
+			}
+			if !wantEnabled {
+				if err := tx.WithContext(ctx).Model(&Site{}).Where("id = ?", site.ID).UpdateColumn("enabled", false).Error; err != nil {
+					return err
+				}
 			}
 		}
 		return nil

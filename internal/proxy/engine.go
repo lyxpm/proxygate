@@ -20,9 +20,10 @@ import (
 
 // Options configures an Engine.
 type Options struct {
-	Observer       Observer
-	Logger         *slog.Logger
-	TrustedProxies []string
+	Observer              Observer
+	Logger                *slog.Logger
+	TrustedProxies        []string
+	AllowLoopbackUpstream bool
 }
 
 // Engine owns the listening sockets and the atomic runtime snapshot.
@@ -31,10 +32,11 @@ type Engine struct {
 	servers map[int]*portServer
 	snap    atomic.Pointer[snapshot]
 
-	observer   Observer
-	log        *slog.Logger
-	trusted    []*net.IPNet
-	challenges *ChallengeStore
+	observer              Observer
+	log                   *slog.Logger
+	trusted               []*net.IPNet
+	challenges            *ChallengeStore
+	allowLoopbackUpstream bool
 
 	active    atomic.Int64
 	running   atomic.Bool
@@ -50,12 +52,66 @@ type Engine struct {
 }
 
 type portServer struct {
-	port int
-	tls  bool
-	srv  *http.Server
-	ln   net.Listener
-	h3   *http3.Server
-	udp  net.PacketConn
+	port    int
+	tls     bool
+	srv     *http.Server
+	ln      net.Listener
+	h3      *http3.Server
+	udp     net.PacketConn
+	tracker *connTracker
+}
+
+type connTracker struct {
+	mu    sync.Mutex
+	conns map[*trackedConn]struct{}
+}
+
+type trackedConn struct {
+	net.Conn
+	once    sync.Once
+	tracker *connTracker
+}
+
+func (c *trackedConn) Close() error {
+	c.once.Do(func() {
+		c.tracker.mu.Lock()
+		delete(c.tracker.conns, c)
+		c.tracker.mu.Unlock()
+	})
+	return c.Conn.Close()
+}
+
+func (t *connTracker) add(c net.Conn) net.Conn {
+	tc := &trackedConn{Conn: c, tracker: t}
+	t.mu.Lock()
+	t.conns[tc] = struct{}{}
+	t.mu.Unlock()
+	return tc
+}
+
+func (t *connTracker) closeAll() {
+	t.mu.Lock()
+	list := make([]*trackedConn, 0, len(t.conns))
+	for c := range t.conns {
+		list = append(list, c)
+	}
+	t.mu.Unlock()
+	for _, c := range list {
+		_ = c.Close()
+	}
+}
+
+type trackingListener struct {
+	net.Listener
+	tracker *connTracker
+}
+
+func (l *trackingListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return l.tracker.add(c), nil
 }
 
 // New creates an engine. Start must be called before Apply.
@@ -65,12 +121,13 @@ func New(opts Options) *Engine {
 		logger = slog.Default()
 	}
 	e := &Engine{
-		servers:    make(map[int]*portServer),
-		observer:   opts.Observer,
-		log:        logger,
-		challenges: NewChallengeStore(),
-		checkers:   make(map[uint]context.CancelFunc),
-		h3Up:       make(map[int]bool),
+		servers:               make(map[int]*portServer),
+		observer:              opts.Observer,
+		log:                   logger,
+		challenges:            NewChallengeStore(),
+		checkers:              make(map[uint]context.CancelFunc),
+		h3Up:                  make(map[int]bool),
+		allowLoopbackUpstream: opts.AllowLoopbackUpstream,
 	}
 	for _, raw := range opts.TrustedProxies {
 		raw = strings.TrimSpace(raw)
@@ -131,8 +188,28 @@ func (e *Engine) Apply(cfg *Config) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	// Bind new sockets first so a failure never disturbs running listeners.
+	// Bind new sockets first so a failure never disturbs unchanged running
+	// listeners. A TLS mode change needs a fresh socket; remember the old mode
+	// so it can be re-created if a later bind fails.
 	created := make(map[int]*portServer)
+	closedOld := make(map[int]bool)
+	restoreOld := func() {
+		for port, p := range created {
+			_ = shutdownServer(p, time.Second)
+			delete(e.servers, port)
+		}
+		for port, oldTLS := range closedOld {
+			if _, exists := e.servers[port]; exists {
+				continue
+			}
+			ps, err := e.newPortServer(port, oldTLS)
+			if err != nil {
+				e.log.Warn("restore listener after failed apply", "port", port, "error", err)
+				continue
+			}
+			e.servers[port] = ps
+		}
+	}
 	for port, tlsMode := range ports {
 		if old, ok := e.servers[port]; ok {
 			if old.tls == tlsMode {
@@ -142,13 +219,12 @@ func (e *Engine) Apply(cfg *Config) error {
 			if err := shutdownServer(old, 2*time.Second); err != nil {
 				e.log.Warn("close listener for mode change", "port", port, "error", err)
 			}
+			closedOld[port] = old.tls
 			delete(e.servers, port)
 		}
 		ps, err := e.newPortServer(port, tlsMode)
 		if err != nil {
-			for _, p := range created {
-				_ = shutdownServer(p, time.Second)
-			}
+			restoreOld()
 			e.setLastError(err)
 			return fmt.Errorf("listen on :%d: %w", port, err)
 		}
@@ -222,19 +298,26 @@ func shutdownServer(ps *portServer, timeout time.Duration) error {
 	if ps.udp != nil {
 		_ = ps.udp.Close()
 	}
-	if err := ps.srv.Shutdown(ctx); err != nil {
+	err := ps.srv.Shutdown(ctx)
+	if err != nil {
 		_ = ps.srv.Close()
-		return err
 	}
-	return nil
+	// http.Server.Shutdown does not close hijacked connections (WebSockets).
+	// The listener tracker owns those connections and closes them explicitly.
+	if ps.tracker != nil {
+		ps.tracker.closeAll()
+	}
+	return err
 }
 
 func (e *Engine) newPortServer(port int, tlsMode bool) (*portServer, error) {
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	rawLn, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return nil, err
 	}
-	ps := &portServer{port: port, tls: tlsMode, ln: ln}
+	tracker := &connTracker{conns: make(map[*trackedConn]struct{})}
+	ln := net.Listener(&trackingListener{Listener: rawLn, tracker: tracker})
+	ps := &portServer{port: port, tls: tlsMode, ln: ln, tracker: tracker}
 	ps.srv = &http.Server{
 		Handler:           e,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -322,7 +405,7 @@ func (e *Engine) setLastError(err error) {
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	snap := e.snap.Load()
 	if snap == nil || !e.running.Load() {
-		http.Error(w, "proxy is not ready", http.StatusServiceUnavailable)
+		writeProxyError(w, r, errProxyNotReady)
 		return
 	}
 	e.active.Add(1)
@@ -339,7 +422,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	port := localPort(r)
 	pr := snap.ports[port]
 	if pr == nil {
-		http.NotFound(w, r)
+		writeProxyError(w, r, errSiteNotFound)
 		return
 	}
 	if pr.tls && r.ProtoMajor < 3 {
@@ -361,7 +444,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.NotFound(w, r)
+	writeProxyError(w, r, errSiteNotFound)
 }
 
 // Status returns a runtime snapshot for the API.

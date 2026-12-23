@@ -52,4 +52,44 @@ func TestUpdateMergesNodes(t *testing.T) {
 	if _, err := svc.Update(ctx, created.ID, Input{Name: "web", Nodes: nil}); err == nil {
 		t.Fatal("expected validation error for empty nodes")
 	}
+	site := &storage.Site{Name: "ref-site", Enabled: true, ListenPort: 18085, Domains: storage.StringList{"ref.test"}, Protocol: "http", ApplicationID: created.ID}
+	if err := store.CreateSite(ctx, site); err != nil {
+		t.Fatal(err)
+	}
+	disabled := false
+	if _, err := svc.Update(ctx, created.ID, Input{Name: "web", Enabled: &disabled, Nodes: []NodeInput{{ID: firstID, Address: "http://192.0.2.10:8080", Weight: 5}}}); err == nil {
+		t.Fatal("expected conflict when disabling application referenced by enabled site")
+	}
+	got, err := store.GetApplication(ctx, created.ID)
+	if err != nil || !got.Enabled {
+		t.Fatalf("application should remain enabled after rejected disable: %v %+v", err, got)
+	}
+}
+
+func TestCreatePersistsFalseBooleanConfig(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.Open(filepath.Join(t.TempDir(), "bool.db"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	svc := NewService(store, func(context.Context) error { return nil }, nil)
+	no := false
+	created, err := svc.Create(ctx, Input{
+		Name: "flags", Strategy: "round_robin", HealthCheckEnabled: &no,
+		Nodes: []NodeInput{{Address: "http://192.0.2.10:8080", Weight: 1, Enabled: &no, TLSVerify: &no}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetApplication(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.HealthCheckEnabled {
+		t.Fatal("health_check_enabled=false was overwritten")
+	}
+	if len(got.Nodes) != 1 || got.Nodes[0].Enabled || got.Nodes[0].TLSVerify {
+		t.Fatalf("node false flags were overwritten: %+v", got.Nodes)
+	}
 }

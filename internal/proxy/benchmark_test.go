@@ -27,7 +27,7 @@ func BenchmarkEngineHTTP1(b *testing.B) {
 	}))
 	defer backend.Close()
 	port := benchmarkFreePort(b)
-	e := New(Options{})
+	e := New(Options{AllowLoopbackUpstream: true})
 	if err := e.Start(context.Background()); err != nil {
 		b.Fatal(err)
 	}

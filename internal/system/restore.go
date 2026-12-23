@@ -75,6 +75,7 @@ func ScheduleRestore(dataDir string, r io.Reader, maxBytes int64) error {
 
 func validateArchive(files []*zip.File) error {
 	hasDB := false
+	seen := make(map[string]bool)
 	var total uint64
 	for _, f := range files {
 		total += f.UncompressedSize64
@@ -82,6 +83,11 @@ func validateArchive(files []*zip.File) error {
 			return errors.New("backup expands beyond the allowed size")
 		}
 		name := path.Clean(filepath.ToSlash(f.Name))
+		key := strings.ToLower(name)
+		if seen[key] {
+			return fmt.Errorf("duplicate entry in backup: %q", f.Name)
+		}
+		seen[key] = true
 		if name == "." || strings.HasPrefix(name, "../") || strings.HasPrefix(name, "/") {
 			return fmt.Errorf("unsafe path in backup: %q", f.Name)
 		}
@@ -97,6 +103,8 @@ func validateArchive(files []*zip.File) error {
 		}
 		if name == "database/proxygate.db" || name == "database/proxy-manager.db" {
 			hasDB = true
+		} else if root == "database" && name != "database" {
+			return fmt.Errorf("unexpected database entry in backup: %q", f.Name)
 		}
 		if name == PendingFile {
 			return fmt.Errorf("backup must not contain %s", PendingFile)

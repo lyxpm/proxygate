@@ -165,3 +165,31 @@ func TestScheduleRejectsUnsafeAndIncompleteArchives(t *testing.T) {
 		t.Fatal("expected invalid master key rejection")
 	}
 }
+
+func TestScheduleRejectsDuplicateAndAuxiliaryDatabaseEntries(t *testing.T) {
+	target := prepareDataDir(t)
+	badDB := makeZip(t, map[string]string{"database/proxygate.db": "not sqlite"})
+	// A raw zip with two entries of the same normalized name must be rejected
+	// before any database extraction or validation takes place.
+	var dup bytes.Buffer
+	zw := zip.NewWriter(&dup)
+	for _, n := range []string{"database/proxygate.db", "database/ProxyGate.db"} {
+		f, err := zw.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.Write([]byte("x"))
+	}
+	_ = zw.Close()
+	if err := ScheduleRestore(target, bytes.NewReader(dup.Bytes()), int64(dup.Len())); err == nil {
+		t.Fatal("expected case-insensitive duplicate entry rejection")
+	}
+	_ = badDB
+	aux := makeZip(t, map[string]string{
+		"database/proxygate.db":     "x",
+		"database/proxygate.db-wal": "x",
+	})
+	if err := ScheduleRestore(target, bytes.NewReader(aux), int64(len(aux))); err == nil {
+		t.Fatal("expected auxiliary database file rejection")
+	}
+}

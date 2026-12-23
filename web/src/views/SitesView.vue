@@ -2,68 +2,68 @@
   <div class="page">
     <div class="page-toolbar">
       <div class="toolbar-left">
-        <el-input v-model="query" placeholder="搜索站点名称或域名" clearable style="width: 260px" :prefix-icon="Search" @input="page = 1" />
+        <el-input v-model="query" :placeholder="$t('搜索站点名称或域名')" clearable style="width: 260px" :prefix-icon="Search" @input="page = 1" />
         <el-select v-model="enabledFilter" style="width: 130px" @change="page = 1">
-          <el-option label="全部状态" value="all" />
-          <el-option label="已启用" value="true" />
-          <el-option label="已禁用" value="false" />
+          <el-option :label="$t('全部状态')" value="all" />
+          <el-option :label="$t('已启用')" value="true" />
+          <el-option :label="$t('已禁用')" value="false" />
         </el-select>
       </div>
       <div class="toolbar-right">
-        <el-button :icon="Refresh" @click="load">刷新</el-button>
-        <el-button v-if="isAdmin" :icon="Upload" @click="openImport">导入站点</el-button>
-        <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="openEditor()">新建站点</el-button>
+        <el-button :icon="Refresh" @click="load">{{ $t('刷新') }}</el-button>
+        <el-button v-if="isAdmin" :icon="Upload" @click="openImport">{{ $t('导入站点') }}</el-button>
+        <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="openEditor()">{{ $t('新建站点') }}</el-button>
       </div>
     </div>
 
     <div class="card">
       <el-table v-loading="loading" :data="paged" style="width: 100%">
-        <el-table-column label="站点" min-width="190">
+        <el-table-column :label="$t('站点')" min-width="170">
           <template #default="{ row, $index }">
             <div style="font-weight: 600">{{ row.name }}</div>
             <div class="muted tiny" style="margin-top: 2px">#{{ (page - 1) * pageSize + $index + 1 }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="域名" min-width="240">
+        <el-table-column :label="$t('域名')" min-width="200">
           <template #default="{ row }">
             <el-tag v-for="d in row.domains" :key="d" size="small" effect="plain" style="margin: 2px 4px 2px 0">{{ d }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="协议 / 端口" width="130">
+        <el-table-column :label="$t('协议 / 端口')" width="115">
           <template #default="{ row }">
             <el-tag :type="row.protocol === 'https' ? 'success' : 'info'" size="small" effect="plain">{{ row.protocol.toUpperCase() }}</el-tag>
             <span class="code" style="margin-left: 6px">:{{ row.listen_port }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="应用服务" min-width="140">
+        <el-table-column :label="$t('应用服务')" min-width="130">
           <template #default="{ row }">
             <span>{{ row.application_name || '-' }}</span>
             <div v-if="row.application_id" class="tiny" :style="{ color: applicationHealthy(row.application_id) ? '#10b981' : '#ef4444' }">
-              {{ applicationHealthy(row.application_id) ? '应用服务健康' : '应用服务异常' }}
+              {{ applicationHealthy(row.application_id) ? $t('应用服务健康') : $t('应用服务异常') }}
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="证书" min-width="150">
+        <el-table-column :label="$t('证书')" min-width="130">
           <template #default="{ row }">
             <span v-if="row.certificate_id">{{ row.certificate_name }}</span>
             <span v-else class="muted">-</span>
-            <div v-if="row.certificate_expires_at" class="muted tiny">到期 {{ formatTime(row.certificate_expires_at) }}</div>
+            <div v-if="row.certificate_expires_at" class="muted tiny">{{ $t('到期') }} {{ formatTime(row.certificate_expires_at) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column :label="$t('状态')" width="90">
           <template #default="{ row }">
             <span class="status-dot" :class="row.enabled ? (applicationHealthy(row.application_id) ? 'ok' : 'warn') : ''"></span>
-            <span>{{ row.enabled ? '已启用' : '已禁用' }}</span>
+            <span>{{ row.enabled ? $t('已启用') : $t('已禁用') }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="300">
+        <el-table-column :label="$t('操作')" width="320">
           <template #default="{ row }">
-            <el-button v-if="isAdmin" link type="primary" size="small" @click="openEditor(row.code)">编辑</el-button>
-            <el-button v-if="isAdmin" link type="primary" size="small" @click="toggle(row)">{{ row.enabled ? '禁用' : '启用' }}</el-button>
-            <el-button link type="info" size="small" @click="viewLogs(row)">日志</el-button>
-            <el-button v-if="isAdmin" link type="info" size="small" @click="copySite(row)">复制</el-button>
-            <el-button v-if="isAdmin" link type="info" size="small" @click="exportSite(row)">导出</el-button>
-            <el-button v-if="isAdmin" link type="danger" size="small" @click="remove(row)">删除</el-button>
+            <el-button v-if="isAdmin" link type="primary" size="small" @click="openEditor(row.code)">{{ $t('编辑') }}</el-button>
+            <el-button v-if="isAdmin" link type="primary" size="small" @click="toggle(row)">{{ row.enabled ? $t('禁用') : $t('启用') }}</el-button>
+            <el-button link type="info" size="small" @click="viewLogs(row)">{{ $t('日志') }}</el-button>
+            <el-button v-if="isAdmin" link type="info" size="small" @click="copySite(row)">{{ $t('复制') }}</el-button>
+            <el-button v-if="isAdmin" link type="info" size="small" @click="exportSite(row)">{{ $t('导出') }}</el-button>
+            <el-button v-if="isAdmin" link type="danger" size="small" @click="remove(row)">{{ $t('删除') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -78,24 +78,24 @@
       </div>
     </div>
 
-    <el-dialog v-model="importDialog" title="导入站点配置" width="640px" destroy-on-close>
+    <el-dialog v-model="importDialog" :title="$t('导入站点配置')" width="640px" destroy-on-close>
       <el-form label-position="top">
-        <el-form-item label="配置文件">
+        <el-form-item :label="$t('配置文件')">
           <el-upload :auto-upload="false" :show-file-list="false" accept="application/json,.json" :on-change="onImportFile">
-            <el-button :icon="Upload">选择 JSON 文件</el-button>
+            <el-button :icon="Upload">{{ $t('选择 JSON 文件') }}</el-button>
           </el-upload>
         </el-form-item>
-        <el-form-item label="站点名称（可选，覆盖导入文件中的名称）">
-          <el-input v-model="importName" placeholder="留空使用配置文件中的名称" />
+        <el-form-item :label="$t('站点名称（可选，覆盖导入文件中的名称）')">
+          <el-input v-model="importName" :placeholder="$t('留空使用配置文件中的名称')" />
         </el-form-item>
-        <el-form-item label="配置 JSON">
-          <el-input v-model="importJSON" type="textarea" :rows="10" placeholder="粘贴导出的站点 JSON" />
+        <el-form-item :label="$t('配置 JSON')">
+          <el-input v-model="importJSON" type="textarea" :rows="10" :placeholder="$t('粘贴导出的站点 JSON')" />
         </el-form-item>
-        <el-alert type="info" :closable="false" show-icon title="应用服务与证书会优先按 ID 匹配，找不到时按名称匹配；同名站点需先改名。" />
+        <el-alert type="info" :closable="false" show-icon :title="$t('应用服务与证书会优先按 ID 匹配，找不到时按名称匹配；同名站点需先改名。')" />
       </el-form>
       <template #footer>
-        <el-button @click="importDialog = false">取消</el-button>
-        <el-button type="primary" :loading="importing" @click="submitImport">导入</el-button>
+        <el-button @click="importDialog = false">{{ $t('取消') }}</el-button>
+        <el-button type="primary" :loading="importing" @click="submitImport">{{ $t('导入') }}</el-button>
       </template>
     </el-dialog>
 
@@ -115,6 +115,7 @@ import { ElMessage, ElMessageBox, type UploadFile } from 'element-plus'
 import { Plus, Refresh, Search, Upload } from '@element-plus/icons-vue'
 import { api, formatTime } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+import { t } from '@/i18n'
 import type { Page, Site } from '@/api/types'
 import SiteEditorDialog from './SiteEditView.vue'
 
@@ -164,7 +165,7 @@ async function load() {
     }
     healthyApplications.value = set
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载站点失败')
+    ElMessage.error(err instanceof Error ? err.message : t('加载站点失败'))
   } finally {
     loading.value = false
   }
@@ -173,21 +174,21 @@ async function load() {
 async function toggle(row: Site) {
   try {
     await api.post(`/sites/${row.code}/${row.enabled ? 'disable' : 'enable'}`)
-    ElMessage.success(row.enabled ? '站点已禁用' : '站点已启用')
+    ElMessage.success(row.enabled ? t('站点已禁用') : t('站点已启用'))
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '操作失败')
+    ElMessage.error(err instanceof Error ? err.message : t('操作失败'))
   }
 }
 
 async function remove(row: Site) {
   try {
-    await ElMessageBox.confirm(`确认删除站点 “${row.name}”？该操作不可撤销。`, '删除站点', { type: 'warning' })
+    await ElMessageBox.confirm(t('确认删除站点 “{name}”？该操作不可撤销。', { name: row.name }), t('删除站点'), { type: 'warning' })
     await api.del(`/sites/${row.code}`)
-    ElMessage.success('站点已删除')
+    ElMessage.success(t('站点已删除'))
     await load()
   } catch (err) {
-    if (err !== 'cancel' && err !== 'close') ElMessage.error(err instanceof Error ? err.message : '删除失败')
+    if (err !== 'cancel' && err !== 'close') ElMessage.error(err instanceof Error ? err.message : t('删除失败'))
   }
 }
 
@@ -213,22 +214,22 @@ async function onImportFile(file: UploadFile) {
 }
 
 async function submitImport() {
-  if (!importJSON.value.trim()) return ElMessage.warning('请选择或粘贴站点配置 JSON')
+  if (!importJSON.value.trim()) return ElMessage.warning(t('请选择或粘贴站点配置 JSON'))
   let payload: Record<string, unknown>
   try {
     payload = JSON.parse(importJSON.value) as Record<string, unknown>
   } catch {
-    return ElMessage.error('JSON 格式不正确')
+    return ElMessage.error(t('JSON 格式不正确'))
   }
   if (importName.value.trim()) payload.name = importName.value.trim()
   importing.value = true
   try {
     await api.post('/sites/import', payload)
-    ElMessage.success('站点已导入')
+    ElMessage.success(t('站点已导入'))
     importDialog.value = false
     await load()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '导入失败')
+    ElMessage.error(err instanceof Error ? err.message : t('导入失败'))
   } finally {
     importing.value = false
   }
@@ -240,9 +241,9 @@ async function copySite(row: Site) {
     editorTemplate.value = data as Record<string, any>
     editingId.value = ''
     editorOpen.value = true
-    ElMessage.info('已载入配置，请修改域名后保存')
+    ElMessage.info(t('已载入配置，请修改域名后保存'))
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '复制失败')
+    ElMessage.error(err instanceof Error ? err.message : t('复制失败'))
   }
 }
 
@@ -257,7 +258,7 @@ async function exportSite(row: Site) {
     a.click()
     URL.revokeObjectURL(url)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '导出失败')
+    ElMessage.error(err instanceof Error ? err.message : t('导出失败'))
   }
 }
 

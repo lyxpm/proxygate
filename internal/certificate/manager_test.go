@@ -166,3 +166,28 @@ func TestUploadLoadAndDelete(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadRejectsPrivateKeyInCertificateField(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "cert.db"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	box, err := secure.NewBox(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(store, box, t.TempDir(), nil, func(context.Context) error { return nil }, nil)
+	certPEM, keyPEM := testPair(t, "leak.test")
+	_, err = m.Upload(context.Background(), UploadRequest{Name: "leak", CertificatePEM: certPEM + "\n" + keyPEM, PrivateKeyPEM: keyPEM})
+	if err == nil {
+		t.Fatal("upload must reject a private key block in the certificate field")
+	}
+	certs, err := store.ListCertificates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(certs) != 0 {
+		t.Fatalf("rejected upload created a certificate: %+v", certs)
+	}
+}

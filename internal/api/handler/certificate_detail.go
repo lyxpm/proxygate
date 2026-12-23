@@ -14,6 +14,7 @@ import (
 
 	"github.com/proxygate/proxygate/internal/api/response"
 	"github.com/proxygate/proxygate/internal/apperr"
+	"github.com/proxygate/proxygate/internal/certificate"
 	"github.com/proxygate/proxygate/internal/storage"
 )
 
@@ -105,5 +106,9 @@ func (s *Server) readCertificatePEM(cert *storage.Certificate) ([]byte, error) {
 	if err != nil {
 		return nil, apperr.NotFoundf("certificate file not found")
 	}
-	return raw, nil
+	clean, err := certificate.CertificatePEMOnly(raw)
+	if err != nil {
+		return nil, apperr.New(apperr.Internal, "certificate file is not valid PEM")
+	}
+	return clean, nil
 }
